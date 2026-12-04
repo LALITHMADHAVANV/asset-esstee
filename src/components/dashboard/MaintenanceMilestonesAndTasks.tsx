@@ -1073,10 +1073,19 @@ export function MaintenanceMilestonesAndTasks({
                           <p className="text-xs text-slate-700 font-semibold truncate">
                             {item.title}
                           </p>
-                          <div className="text-[11px] text-slate-400 flex items-center gap-3">
+                          <div className="text-[11px] text-slate-400 flex items-center gap-2 flex-wrap">
                             <span>Technician: <strong className="text-slate-600">{item.attendedBy}</strong></span>
                             <span>•</span>
                             <span>{item.downtime}</span>
+                            {item.type === 'TICKET' && item.ticketObj?.reportedAt && (
+                              <>
+                                <span>•</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  Reported {new Date(item.ticketObj.reportedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -1252,6 +1261,12 @@ export function MaintenanceMilestonesAndTasks({
                   <div className={`${compact ? 'text-[10px]' : 'text-[11px]'} text-slate-400 font-mono truncate`}>
                     .{task.code} · {task.machineType} · {task.stationNo}
                   </div>
+                  {task.type === 'TICKET' && task.ticketObj?.reportedAt && (
+                    <div className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                      <Clock className="w-3 h-3" />
+                      Reported {new Date(task.ticketObj.reportedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Right: Soft Rounded Badge or Action Button */}
