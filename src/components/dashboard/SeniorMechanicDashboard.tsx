@@ -1795,8 +1795,7 @@ export function SeniorMechanicDashboard({
                           ? { ...item, qty: Math.max(1, Number.parseInt(event.target.value, 10) || 1) }
                           : item
                       ))}
-                      disabled={!row.partId}
-                      className="w-16 px-2 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-center disabled:opacity-40"
+                      className="w-16 px-2 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-center"
                       aria-label={`Quantity for spare ${index + 1}`}
                     />
                     {startSpareParts.length > 1 && (
