@@ -18,6 +18,7 @@ import {
   X,
   FileSpreadsheet,
   Upload,
+  Pencil,
   ShieldAlert,
   ShieldCheck,
   CheckCircle2,
@@ -70,7 +71,6 @@ import {
   sendAppNotification,
 } from '@/lib/services/cmmsService';
 import { FACTORY_MECHANICS_ROSTER, MechanicDuty, userToMechanicDuty } from '@/lib/constants/mechanics';
-import { MechanicCustodyModal } from '@/components/mechanic/MechanicCustodyModal';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { normalizeRole } from '@/lib/constants/roles';
@@ -93,6 +93,15 @@ export default function InventoryPage() {
   const isAuthorizedToApproveGeneral = currentRole === 'STORE_PERSON' || currentRole === 'ADMIN' || currentRole === 'ASSET_MANAGER' || currentRole === 'CEO';
 
   const [parts, setParts] = useState<SparePart[]>([]);
+  const [editingPart, setEditingPart] = useState<SparePart | null>(null);
+  const [editPartName, setEditPartName] = useState('');
+  const [editPartCategory, setEditPartCategory] = useState('');
+  const [editPartStock, setEditPartStock] = useState('0');
+  const [editPartLocation, setEditPartLocation] = useState('');
+  const [editPartCost, setEditPartCost] = useState('0');
+  const [editPartMachineType, setEditPartMachineType] = useState('GENERAL');
+  const [editPartUnit, setEditPartUnit] = useState('pcs');
+  const [isSavingPart, setIsSavingPart] = useState(false);
   const [spareImportBusy, setSpareImportBusy] = useState(false);
   const [requisitions, setRequisitions] = useState<PartRequisition[]>([]);
 
@@ -198,6 +207,7 @@ export default function InventoryPage() {
       const indexes = {
         id: headers.findIndex(h => ['spareid', 'partid', 'id'].includes(h)),
         name: headers.findIndex(h => ['sparename', 'name'].includes(h)),
+        category: headers.findIndex(h => ['category', 'partcategory'].includes(h)),
         machineType: headers.findIndex(h => ['machinetype', 'type'].includes(h)),
         location: headers.findIndex(h => ['location', 'shelflocation', 'binlocation'].includes(h)),
         cost: headers.findIndex(h => ['cost', 'unitcost', 'price'].includes(h)),
@@ -207,7 +217,7 @@ export default function InventoryPage() {
       if ([indexes.id, indexes.name, indexes.machineType, indexes.cost, indexes.quantity].some(index => index < 0)) {
         throw new Error('Required headers: Spare ID, Spare Name, Machine Type, Cost, Quantity.');
       }
-      const imported: Array<{ partId: string; name: string; machineType: string; location: string; unitCost: number; stock: number }> = [];
+      const imported: Array<{ partId: string; name: string; category: string; machineType: string; location: string; unitCost: number; stock: number }> = [];
       if (sheet.rowCount > 501) throw new Error('Import at most 500 spare rows at a time.');
       for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
         const excelRow = sheet.getRow(rowNumber);
@@ -215,6 +225,7 @@ export default function InventoryPage() {
         const row = Array.from({ length: headerRow.cellCount }, (_, index) => cellText(excelRow.getCell(index + 1).value));
         const partId = row[indexes.id]?.trim();
         const name = row[indexes.name]?.trim();
+        const category = indexes.category >= 0 ? row[indexes.category]?.trim() || 'General' : 'General';
         const machineType = row[indexes.machineType]?.trim() || 'GENERAL';
         const location = indexes.location >= 0 ? row[indexes.location]?.trim() || '' : '';
         const unitCost = Number(row[indexes.cost]);
@@ -226,7 +237,7 @@ export default function InventoryPage() {
         if (indexes.totalCost >= 0 && row[indexes.totalCost] && Number(row[indexes.totalCost]) !== totalCost) {
           throw new Error(`Total Cost does not match Cost × Quantity on row ${rowNumber}.`);
         }
-        imported.push({ partId, name, machineType, location, unitCost, stock });
+        imported.push({ partId, name, category, machineType, location, unitCost, stock });
       }
       if (!imported.length) throw new Error('Include at least one spare stock row.');
       if (new Set(imported.map(part => part.partId.toLowerCase())).size !== imported.length) {
@@ -238,6 +249,7 @@ export default function InventoryPage() {
         if (existing) {
           const updates = {
             name: row.name,
+            category: row.category,
             machineType: row.machineType,
             unitCost: row.unitCost,
             stock: row.stock,
@@ -249,7 +261,7 @@ export default function InventoryPage() {
         } else {
           const compatibleTypes = FACTORY_MACHINE_CATEGORIES.filter(type => type.toLowerCase() === row.machineType.toLowerCase());
           const part: SparePart = {
-            partId: row.partId, sku: row.partId, name: row.name, category: 'General', machineType: row.machineType,
+            partId: row.partId, sku: row.partId, name: row.name, category: row.category, machineType: row.machineType,
             compat: row.machineType, stock: row.stock, minStock: 0, monthlyAllowance: 0, unitCost: row.unitCost,
             unit: 'pcs', compatibleTypes, ...(row.location ? { shelfLocation: row.location } : {}),
           };
@@ -270,10 +282,10 @@ export default function InventoryPage() {
   const downloadSpareTemplate = async () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Spare Stock');
-    sheet.addRow(['Spare ID', 'Spare Name', 'Machine Type', 'Location', 'Cost', 'Quantity', 'Total Cost']);
-    sheet.addRow(['SP-EXAMPLE-001', 'Example spare', 'GENERAL', 'Rack A-01 • Bin 01', 250, 10, 2500]);
+    sheet.addRow(['Spare ID', 'Spare Name', 'Category', 'Machine Type', 'Location', 'Cost', 'Quantity', 'Total Cost']);
+    sheet.addRow(['SP-EXAMPLE-001', 'Example spare', 'General', 'GENERAL', 'Rack A-01 • Bin 01', 250, 10, 2500]);
     sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    sheet.columns = [{ width: 20 }, { width: 30 }, { width: 22 }, { width: 26 }, { width: 14 }, { width: 14 }, { width: 18 }];
+    sheet.columns = [{ width: 20 }, { width: 30 }, { width: 24 }, { width: 22 }, { width: 26 }, { width: 14 }, { width: 14 }, { width: 18 }];
     sheet.getRow(1).font = { bold: true };
     sheet.getRow(1).eachCell(cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0E7FF' } }; });
     const buffer = await workbook.xlsx.writeBuffer();
@@ -283,6 +295,28 @@ export default function InventoryPage() {
     anchor.download = 'spare-stock-template.xlsx';
     anchor.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadCurrentStock = async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Current Stock');
+    sheet.addRow(['Spare ID', 'SKU', 'Spare Name', 'Category', 'Machine Type', 'Location', 'Cost', 'Quantity', 'Total Cost']);
+    parts.forEach((part) => sheet.addRow([
+      part.partId, part.sku, part.name, part.category, part.machineType || 'GENERAL',
+      part.shelfLocation || '', part.unitCost, part.stock, part.stock * part.unitCost,
+    ]));
+    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+    sheet.columns = [18, 18, 32, 24, 20, 24, 14, 14, 18].map((width) => ({ width }));
+    sheet.getRow(1).font = { bold: true };
+    sheet.getRow(1).eachCell((cell) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0E7FF' } }; });
+    const buffer = await workbook.xlsx.writeBuffer();
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `spare-stock-template-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded current stock for ${parts.length} spare parts.`, 'success');
   };
 
   // Fast Floor Issue Modal state
@@ -583,6 +617,67 @@ export default function InventoryPage() {
     }
     await adjustPartStock(part.partId, delta);
     showToast(`${part.sku} updated (${part.stock + delta} ${part.unit})`, 'info');
+  };
+
+  const handleOpenPartEditor = (part: SparePart) => {
+    setEditingPart(part);
+    setEditPartName(part.name);
+    setEditPartCategory(part.category);
+    setEditPartStock(String(part.stock));
+    setEditPartLocation(part.shelfLocation || '');
+    setEditPartCost(String(part.unitCost));
+    setEditPartMachineType(part.machineType || 'GENERAL');
+    setEditPartUnit(part.unit || 'pcs');
+  };
+
+  const handleSavePart = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingPart) return;
+    const stock = Number(editPartStock);
+    const unitCost = Number(editPartCost);
+    if (!editPartName.trim()) {
+      showToast('Spare name cannot be empty.', 'warning');
+      return;
+    }
+    if (!editPartCategory.trim()) {
+      showToast('Category cannot be empty.', 'warning');
+      return;
+    }
+    if (!Number.isInteger(stock) || stock < 0) {
+      showToast('Enter a whole number of zero or more.', 'warning');
+      return;
+    }
+    if (!Number.isFinite(unitCost) || unitCost < 0) {
+      showToast('Enter a valid cost of zero or more.', 'warning');
+      return;
+    }
+    if (!editPartUnit.trim()) {
+      showToast('Unit cannot be empty.', 'warning');
+      return;
+    }
+    const compatibleTypes = FACTORY_MACHINE_CATEGORIES.filter((type) => type.toLowerCase() === editPartMachineType.trim().toLowerCase());
+    const updates = {
+      name: editPartName.trim(), category: editPartCategory.trim(), stock, currentStock: stock,
+      shelfLocation: editPartLocation.trim(), unitCost, machineType: editPartMachineType.trim() || 'GENERAL',
+      unit: editPartUnit.trim(), compatibleTypes,
+    };
+    setIsSavingPart(true);
+    try {
+      const response = await fetch('/api/parts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ partId: editingPart.partId, updates }),
+      });
+      if (!response.ok) throw new Error('Could not save spare changes.');
+      const updated = parts.map((item) => item.partId === editingPart.partId ? { ...item, ...updates } : item);
+      setParts(updated);
+      showToast(`${editingPart.sku} details and stock updated.`, 'success');
+      setEditingPart(null);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not save spare changes.', 'error');
+    } finally {
+      setIsSavingPart(false);
+    }
   };
 
   const handleOpenIssueModal = (part?: SparePart) => {
@@ -1090,6 +1185,7 @@ export default function InventoryPage() {
               }} />
             </label>
           <button type="button" onClick={() => void downloadSpareTemplate()} className="text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl transition flex items-center gap-1.5"><Download className="w-4 h-4" />Sample Excel</button>
+          {isStorePersonOrAdmin && <button type="button" onClick={() => void handleDownloadCurrentStock()} className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition flex items-center gap-1.5"><Download className="w-4 h-4" />Download &amp; Edit Stock</button>}
           </>
           <Link
             href="/dashboard/store-inbox"
@@ -1338,247 +1434,6 @@ export default function InventoryPage() {
             </div>
           </div>
 
-          {/* MECHANIC & ELECTRICIAN TOOL CUSTODY SECTION */}
-          {role !== 'MECHANIC' && role !== 'ELECTRICIAN' && (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-5">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
-                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                    {role === 'SENIOR_ELECTRICIAN' ? (
-                      <Zap className="w-4 h-4 text-cyan-600" />
-                    ) : (
-                      <Wrench className="w-4 h-4 text-indigo-600" />
-                    )}
-                    <span>
-                      {role === 'SENIOR_ELECTRICIAN'
-                        ? 'Junior Electricians Tool Custody'
-                        : 'Mechanic Tool Custody'}
-                    </span>
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {role === 'SENIOR_ELECTRICIAN'
-                      ? 'Click any junior electrician below to see the calibration tools and electrical components in their custody.'
-                      : 'Click any mechanic below to see the tools and spare parts they are currently handling.'}
-                  </p>
-                </div>
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  {visibleMechanics.length} {role === 'SENIOR_ELECTRICIAN' ? 'Junior Electricians' : 'Technicians On Duty'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowFullPartsTable(!showFullPartsTable)}
-                  className="text-xs font-semibold px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition cursor-pointer"
-                >
-                  {showFullPartsTable ? 'Hide Stock Catalog' : 'View Stock Catalog'}
-                </button>
-              </div>
-            </div>
-
-            {/* Mechanic Selector Cards */}
-            {visibleMechanics.length === 0 ? (
-              <div className="p-6 bg-white rounded-2xl border border-dashed border-slate-300 text-center text-slate-400">
-                <Wrench className="w-6 h-6 mx-auto text-slate-300 mb-1" />
-                <p className="text-xs font-semibold">No mechanics or technicians currently found in roster.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                {visibleMechanics.map((mech) => {
-                  const isSelected = mech.id === activeMechanicId;
-                  const specialToolsCount = mech.checkedOutTools?.length || 0;
-                  const drawnSparesCount = mech.activePartsDrawn?.reduce((acc, p) => acc + p.quantity, 0) || 0;
-
-                  return (
-                    <button
-                      key={mech.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveMechanicId(mech.id);
-                      }}
-                      className={`text-left p-3.5 rounded-2xl border transition cursor-pointer flex flex-col justify-between gap-3 ${
-                        isSelected
-                          ? 'border-indigo-600 ring-2 ring-indigo-500 bg-indigo-50/50 shadow-sm'
-                          : 'border-slate-200 hover:border-slate-300 bg-white hover:bg-slate-50/70 shadow-2xs'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${mech.avatarColor || 'bg-indigo-600 text-white'}`}
-                        >
-                          {mech.name?.charAt(0) || 'M'}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="font-bold text-xs text-slate-900 truncate">
-                            {mech.name}
-                          </div>
-                          <div className="text-[10px] text-slate-500 font-mono">
-                            {mech.id}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="text-[11px] bg-white/80 p-2 rounded-xl border border-slate-200/70 space-y-0.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500 text-[10px]">Tools:</span>
-                          <span className="font-bold text-amber-700 font-mono">
-                            {specialToolsCount}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-slate-500 text-[10px]">Drawn:</span>
-                          <span className="font-bold text-emerald-700 font-mono">
-                            {drawnSparesCount} pcs
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="text-[10px] text-indigo-600 font-bold flex items-center justify-between pt-1 border-t border-slate-100">
-                        <span>{isSelected ? '✓ Active Table' : 'Click to View'}</span>
-                        <span>➜</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* DYNAMIC ITEM TABLE FOR SELECTED MECHANIC */}
-            {currentMechanicData ? (
-              <div className="bg-slate-50/70 rounded-2xl border border-slate-200 p-4 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold ${currentMechanicData.avatarColor || 'bg-indigo-600 text-white'}`}>
-                      {currentMechanicData.name?.charAt(0) || 'M'}
-                    </div>
-                    <div>
-                      <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                        {currentMechanicData.name} &mdash; Handled Tools &amp; Parts Register
-                      </h4>
-                      <p className="text-[11px] text-slate-500">
-                        {currentMechanicData.role} • Shift: {currentMechanicData.shift} • {currentMechanicData.assignedLines}
-                      </p>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenMechanicCustody(currentMechanicData)}
-                    className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
-                  >
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>Full Custody Dossier</span>
-                  </button>
-                </div>
-
-                {/* Table 1: Checked-Out Tools */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-800">
-                    <span>1. Checked-Out Special Tools ({currentMechanicData.checkedOutTools?.length || 0}):</span>
-                    <span className="text-[11px] font-normal text-slate-500">From Tool Crib</span>
-                  </div>
-
-                  {(!currentMechanicData.checkedOutTools || currentMechanicData.checkedOutTools.length === 0) ? (
-                    <div className="p-4 bg-white rounded-xl border border-slate-200 text-xs text-slate-500 text-center">
-                      No specialized calibration tools currently logged out.
-                    </div>
-                  ) : (
-                    <div className="bg-white rounded-lg border border-slate-300 overflow-hidden shadow-2xs">
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse border border-slate-300 text-xs text-slate-700">
-                          <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] border-b border-slate-300 select-none">
-                            <tr>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300 text-center w-10 text-slate-500 font-mono">#</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Tool Name</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Tool ID &amp; S/N</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Category</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Location</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Return Due</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Condition</th>
-                              <th className="py-2 px-3 bg-slate-100 border-b border-slate-300">Purpose</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {currentMechanicData.checkedOutTools.map((tool, idx) => (
-                              <tr key={tool.id} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 text-center text-[10px] font-mono text-slate-400 bg-slate-50/50">{idx + 1}</td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 font-bold text-slate-900">{tool.toolName}</td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 font-mono text-[11px]">
-                                  <span className="font-bold text-indigo-700">{tool.id}</span>
-                                  <span className="text-slate-400 block">S/N: {tool.serialNo}</span>
-                                </td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 text-[11px] text-slate-600">
-                                  {tool.category.replace('_', ' ')}
-                                </td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 text-[11px] text-slate-700 font-medium">{tool.location}</td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 font-mono text-amber-700 font-semibold text-[11px]">{tool.returnDue}</td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200">
-                                  <span className="px-2 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                    {tool.condition.replace('_', ' ')}
-                                  </span>
-                                </td>
-                                <td className="py-1.5 px-3 border-b border-slate-200 text-slate-500 text-[11px] max-w-xs truncate" title={tool.purpose}>
-                                  {tool.purpose}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Table 2: Active Drawn Spare Parts */}
-                <div className="space-y-2 pt-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-slate-800">
-                    <span>2. Spare Parts in Active Hand ({currentMechanicData.activePartsDrawn?.length || 0}):</span>
-                    <span className="text-[11px] font-normal text-slate-500">Drawn for Active Machine Repairs</span>
-                  </div>
-
-                  {(!currentMechanicData.activePartsDrawn || currentMechanicData.activePartsDrawn.length === 0) ? (
-                    <div className="p-4 bg-white rounded-xl border border-slate-200 text-xs text-slate-500 text-center">
-                      No spare parts currently drawn from crib.
-                    </div>
-                  ) : (
-                    <div className="bg-white rounded-lg border border-slate-300 overflow-hidden shadow-2xs">
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse border border-slate-300 text-xs text-slate-700">
-                          <thead className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] border-b border-slate-300 select-none">
-                            <tr>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300 text-center w-10 text-slate-500 font-mono">#</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Part Description</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Part SKU</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Quantity</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Target Machine</th>
-                              <th className="py-2 px-3 bg-slate-100 border-r border-b border-slate-300">Floor Line</th>
-                              <th className="py-2 px-3 bg-slate-100 border-b border-slate-300">Drawn At</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {currentMechanicData.activePartsDrawn.map((part, idx) => (
-                              <tr key={idx} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 text-center text-[10px] font-mono text-slate-400 bg-slate-50/50">{idx + 1}</td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 font-semibold text-slate-900">{part.partName}</td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 font-mono text-indigo-700 text-[11px] font-bold">{part.sku}</td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 font-mono font-bold text-slate-900">
-                                  {part.quantity} {part.unit}
-                                </td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 font-mono font-bold text-slate-800">{part.forMachineId}</td>
-                                <td className="py-1.5 px-3 border-r border-b border-slate-200 text-emerald-700 font-medium">{part.line}</td>
-                                <td className="py-1.5 px-3 border-b border-slate-200 font-mono text-slate-500 text-[11px]">{part.drawnAt}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : null}
-          </div>
-        )}
-
           {/* CRIB STOCK CATALOG (Always shown for line mechanics who do not have tool custody, or when toggled) */}
           {(showFullPartsTable || role === 'MECHANIC') && (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4 animate-in fade-in duration-100">
@@ -1603,6 +1458,17 @@ export default function InventoryPage() {
                 )}
               </div>
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 flex-wrap">
+                {isStorePersonOrAdmin && <div className="flex items-center gap-2 flex-wrap">
+                  <button type="button" onClick={() => void handleDownloadCurrentStock()} className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />Download Stock</button>
+                  <label className={`text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer ${spareImportBusy ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <Upload className="w-3.5 h-3.5" />{spareImportBusy ? 'Importing…' : 'Import Edited Stock'}
+                    <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" className="hidden" disabled={spareImportBusy} onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file) void handleSpareImport(file);
+                    }} />
+                  </label>
+                </div>}
                 <div className="flex items-center gap-2 flex-grow max-w-xl">
                   <div className="relative flex-grow">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
@@ -1873,6 +1739,12 @@ export default function InventoryPage() {
                           {/* Actions */}
                           <td className="py-2.5 px-3 text-right border-b border-slate-200">
                             <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              {isStorePersonOrAdmin && <button
+                                type="button"
+                                onClick={() => handleOpenPartEditor(part)}
+                                className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                                title="Edit spare details and stock"
+                              ><Pencil className="w-3 h-3" />Edit</button>}
                               <button
                                 type="button"
                                 onClick={() => handleOpenIssueModal(part)}
@@ -1924,6 +1796,67 @@ export default function InventoryPage() {
         </div>
 
       {/* MODAL 1: RAISE SPARE NEED / MONTHLY INDENT MODAL */}
+      {editingPart && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150" role="dialog" aria-modal="true" aria-labelledby="edit-spare-title">
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center"><Pencil className="w-5 h-5" /></div>
+                <div>
+                  <h2 id="edit-spare-title" className="text-base font-bold text-slate-900">Edit Spare Details</h2>
+                  <p className="text-xs text-slate-500">Update all editable catalog details and quantity in hand.</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setEditingPart(null)} className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200" aria-label="Close edit spare"><X className="w-5 h-5" /></button>
+            </div>
+            <form onSubmit={handleSavePart} className="p-5 space-y-4 overflow-y-auto">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div className="text-[10px] uppercase tracking-wider font-bold text-slate-500">Spare ID / SKU</div>
+                <div className="font-mono font-bold text-indigo-700 text-sm mt-1">{editingPart.partId} / {editingPart.sku}</div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block sm:col-span-2">
+                  <span className="block text-[11px] font-bold text-slate-700 mb-1">Spare Name *</span>
+                  <input autoFocus required value={editPartName} onChange={(event) => setEditPartName(event.target.value)} className="w-full px-3 py-2 text-sm font-semibold bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-bold text-slate-700 mb-1">Category *</span>
+                  <input required list="spare-category-options" value={editPartCategory} onChange={(event) => setEditPartCategory(event.target.value)} className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                  <datalist id="spare-category-options">
+                    {['Needles', 'Hooks & Loopers', 'Feed & Plates', 'Knives & Cutters', 'Pressure Feet', 'Tension & Guides', 'Mechanical & Fittings', 'Motors & Electrical', 'Fluids & Consumables', 'General'].map((category) => <option key={category} value={category} />)}
+                  </datalist>
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-bold text-slate-700 mb-1">Quantity in Hand ({editingPart.unit}) *</span>
+                  <input required type="number" min="0" step="1" value={editPartStock} onChange={(event) => setEditPartStock(event.target.value)} className="w-full px-3 py-2 text-sm font-mono font-bold bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-bold text-slate-700 mb-1">Shelf Location</span>
+                  <input value={editPartLocation} onChange={(event) => setEditPartLocation(event.target.value)} placeholder="e.g. Rack B-03 · Bin 12" className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-bold text-slate-700 mb-1">Unit Cost (₹) *</span>
+                  <input required type="number" min="0" step="0.01" value={editPartCost} onChange={(event) => setEditPartCost(event.target.value)} className="w-full px-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-bold text-slate-700 mb-1">Machine Type *</span>
+                  <input required list="spare-machine-types" value={editPartMachineType} onChange={(event) => setEditPartMachineType(event.target.value)} className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                  <datalist id="spare-machine-types">{FACTORY_MACHINE_CATEGORIES.map((type) => <option key={type} value={type} />)}</datalist>
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-bold text-slate-700 mb-1">Unit *</span>
+                  <input required value={editPartUnit} onChange={(event) => setEditPartUnit(event.target.value)} placeholder="pcs" className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none" />
+                </label>
+              </div>
+              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+                <button type="button" onClick={() => setEditingPart(null)} disabled={isSavingPart} className="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={isSavingPart} className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl flex items-center gap-2 disabled:opacity-50"><Check className="w-4 h-4" />{isSavingPart ? 'Saving…' : 'Save Changes'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {isReqModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className={`bg-white rounded-3xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col ${reqModalTab === 'VIEW_ALL' ? 'max-w-4xl' : 'max-w-2xl'}`}>
@@ -3676,12 +3609,6 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {/* Mechanic Handled Tools & Crib Custody Modal */}
-      <MechanicCustodyModal
-        mechanic={selectedMechanic}
-        isOpen={isMechCustodyOpen}
-        onClose={() => setIsMechCustodyOpen(false)}
-      />
     </div>
   );
 }

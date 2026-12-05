@@ -199,7 +199,8 @@ export function MechanicDeskDashboard({
   }, [selectedTicketToResolve, targetMachineForResolve]);
 
   const compatibleSpares = useMemo(() => {
-    if (!selectedTicketToResolve || showAllSparesOverride) return parts;
+    if (!selectedTicketToResolve) return parts;
+    if (showAllSparesOverride) return parts;
     return filterSparesForMachine(parts, targetMachineForResolve || selectedTicketToResolve.machineType || selectedTicketToResolve.machineId);
   }, [selectedTicketToResolve, showAllSparesOverride, parts, targetMachineForResolve]);
 
@@ -217,7 +218,8 @@ export function MechanicDeskDashboard({
   }, [ticketToStart, machines]);
 
   const startCompatibleSpares = useMemo(() => {
-    if (!ticketToStart || startShowAllSpares) return parts;
+    if (!ticketToStart) return parts;
+    if (startShowAllSpares) return parts;
     return filterSparesForMachine(parts, ticketToStartMachine || ticketToStart.machineType || ticketToStart.machineId);
   }, [ticketToStart, startShowAllSpares, parts, ticketToStartMachine]);
 

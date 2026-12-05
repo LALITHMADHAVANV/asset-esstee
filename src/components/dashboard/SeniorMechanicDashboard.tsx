@@ -159,7 +159,8 @@ export function SeniorMechanicDashboard({
     [machines, ticketToStart]
   );
   const startCompatibleSpares = useMemo(() => {
-    if (!ticketToStart || startShowAllSpares) return parts;
+    if (!ticketToStart) return parts;
+    if (startShowAllSpares) return parts;
     return filterSparesForMachine(
       parts,
       ticketToStartMachine || ticketToStart.machineType || ticketToStart.machineId
