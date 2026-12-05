@@ -184,18 +184,6 @@ export function BulkQrPrintModal({
     }
   }, [filteredPool.length]);
 
-  // Initialize selectedIds when switching to custom mode or when pool loads
-  useEffect(() => {
-    if (filteredPool.length > 0 && selectedIds.size === 0) {
-      const initial = new Set<string>();
-      const limit = Math.min(filteredPool.length, chosenCount || 34);
-      for (let i = 0; i < limit; i++) {
-        initial.add(filteredPool[i].id);
-      }
-      setSelectedIds(initial);
-    }
-  }, [filteredPool]);
-
   // Determine final items to print
   const itemsToPrint = useMemo(() => {
     if (selectionMode === 'COUNT') {

@@ -285,6 +285,28 @@ export default function InventoryPage() {
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadCurrentStock = async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Current Stock');
+    sheet.addRow(['Spare ID', 'SKU', 'Spare Name', 'Category', 'Machine Type', 'Location', 'Cost', 'Quantity in Hand', 'Unit', 'Total Stock Value']);
+    parts.forEach((part) => sheet.addRow([
+      part.partId, part.sku, part.name, part.category, part.machineType || 'GENERAL',
+      part.shelfLocation || '', part.unitCost, part.stock, part.unit, part.stock * part.unitCost,
+    ]));
+    sheet.views = [{ state: 'frozen', ySplit: 1 }];
+    sheet.columns = [18, 18, 32, 24, 20, 24, 14, 18, 12, 20].map((width) => ({ width }));
+    sheet.getRow(1).font = { bold: true };
+    sheet.getRow(1).eachCell((cell) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0E7FF' } }; });
+    const buffer = await workbook.xlsx.writeBuffer();
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `current-stock-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded current stock for ${parts.length} spare parts.`, 'success');
+  };
+
   // Fast Floor Issue Modal state
   const [isIssueModalOpen, setIsIssueModalOpen] = useState(false);
   const [activeIssuePart, setActiveIssuePart] = useState<SparePart | null>(null);
@@ -583,6 +605,18 @@ export default function InventoryPage() {
     }
     await adjustPartStock(part.partId, delta);
     showToast(`${part.sku} updated (${part.stock + delta} ${part.unit})`, 'info');
+  };
+
+  const handleEditStock = async (part: SparePart) => {
+    const value = window.prompt(`Enter quantity in hand for ${part.name} (${part.unit}):`, String(part.stock));
+    if (value === null) return;
+    const stock = Number(value.trim());
+    if (!Number.isInteger(stock) || stock < 0) {
+      showToast('Enter a whole number of zero or more.', 'warning');
+      return;
+    }
+    await adjustPartStock(part.partId, stock - part.stock);
+    showToast(`${part.sku} quantity updated to ${stock} ${part.unit}.`, 'success');
   };
 
   const handleOpenIssueModal = (part?: SparePart) => {
@@ -1090,6 +1124,7 @@ export default function InventoryPage() {
               }} />
             </label>
           <button type="button" onClick={() => void downloadSpareTemplate()} className="text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl transition flex items-center gap-1.5"><Download className="w-4 h-4" />Sample Excel</button>
+          {isStorePersonOrAdmin && <button type="button" onClick={() => void handleDownloadCurrentStock()} className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition flex items-center gap-1.5"><Download className="w-4 h-4" />Download Stock</button>}
           </>
           <Link
             href="/dashboard/store-inbox"
@@ -1873,6 +1908,12 @@ export default function InventoryPage() {
                           {/* Actions */}
                           <td className="py-2.5 px-3 text-right border-b border-slate-200">
                             <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              {isStorePersonOrAdmin && <button
+                                type="button"
+                                onClick={() => void handleEditStock(part)}
+                                className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer"
+                                title="Edit quantity in hand"
+                              >Edit Stock</button>}
                               <button
                                 type="button"
                                 onClick={() => handleOpenIssueModal(part)}
