@@ -219,7 +219,8 @@ export default function CalendarPage() {
   }, [selectedTicket, targetMachineForResolve]);
 
   const compatibleSparesForResolve = useMemo(() => {
-    if (!selectedTicket || showAllSparesOverride) return spareParts;
+    if (!selectedTicket) return spareParts;
+    if (showAllSparesOverride) return spareParts;
     return filterSparesForMachine(spareParts, targetMachineForResolve || selectedTicket.machineType || selectedTicket.machineId);
   }, [selectedTicket, showAllSparesOverride, spareParts, targetMachineForResolve]);
 
