@@ -198,6 +198,7 @@ export default function InventoryPage() {
       const indexes = {
         id: headers.findIndex(h => ['spareid', 'partid', 'id'].includes(h)),
         name: headers.findIndex(h => ['sparename', 'name'].includes(h)),
+        category: headers.findIndex(h => ['category', 'partcategory'].includes(h)),
         machineType: headers.findIndex(h => ['machinetype', 'type'].includes(h)),
         location: headers.findIndex(h => ['location', 'shelflocation', 'binlocation'].includes(h)),
         cost: headers.findIndex(h => ['cost', 'unitcost', 'price'].includes(h)),
@@ -207,7 +208,7 @@ export default function InventoryPage() {
       if ([indexes.id, indexes.name, indexes.machineType, indexes.cost, indexes.quantity].some(index => index < 0)) {
         throw new Error('Required headers: Spare ID, Spare Name, Machine Type, Cost, Quantity.');
       }
-      const imported: Array<{ partId: string; name: string; machineType: string; location: string; unitCost: number; stock: number }> = [];
+      const imported: Array<{ partId: string; name: string; category: string; machineType: string; location: string; unitCost: number; stock: number }> = [];
       if (sheet.rowCount > 501) throw new Error('Import at most 500 spare rows at a time.');
       for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
         const excelRow = sheet.getRow(rowNumber);
@@ -215,6 +216,7 @@ export default function InventoryPage() {
         const row = Array.from({ length: headerRow.cellCount }, (_, index) => cellText(excelRow.getCell(index + 1).value));
         const partId = row[indexes.id]?.trim();
         const name = row[indexes.name]?.trim();
+        const category = indexes.category >= 0 ? row[indexes.category]?.trim() || 'General' : 'General';
         const machineType = row[indexes.machineType]?.trim() || 'GENERAL';
         const location = indexes.location >= 0 ? row[indexes.location]?.trim() || '' : '';
         const unitCost = Number(row[indexes.cost]);
@@ -226,7 +228,7 @@ export default function InventoryPage() {
         if (indexes.totalCost >= 0 && row[indexes.totalCost] && Number(row[indexes.totalCost]) !== totalCost) {
           throw new Error(`Total Cost does not match Cost × Quantity on row ${rowNumber}.`);
         }
-        imported.push({ partId, name, machineType, location, unitCost, stock });
+        imported.push({ partId, name, category, machineType, location, unitCost, stock });
       }
       if (!imported.length) throw new Error('Include at least one spare stock row.');
       if (new Set(imported.map(part => part.partId.toLowerCase())).size !== imported.length) {
@@ -238,6 +240,7 @@ export default function InventoryPage() {
         if (existing) {
           const updates = {
             name: row.name,
+            category: row.category,
             machineType: row.machineType,
             unitCost: row.unitCost,
             stock: row.stock,
@@ -249,7 +252,7 @@ export default function InventoryPage() {
         } else {
           const compatibleTypes = FACTORY_MACHINE_CATEGORIES.filter(type => type.toLowerCase() === row.machineType.toLowerCase());
           const part: SparePart = {
-            partId: row.partId, sku: row.partId, name: row.name, category: 'General', machineType: row.machineType,
+            partId: row.partId, sku: row.partId, name: row.name, category: row.category, machineType: row.machineType,
             compat: row.machineType, stock: row.stock, minStock: 0, monthlyAllowance: 0, unitCost: row.unitCost,
             unit: 'pcs', compatibleTypes, ...(row.location ? { shelfLocation: row.location } : {}),
           };
@@ -270,10 +273,10 @@ export default function InventoryPage() {
   const downloadSpareTemplate = async () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Spare Stock');
-    sheet.addRow(['Spare ID', 'Spare Name', 'Machine Type', 'Location', 'Cost', 'Quantity', 'Total Cost']);
-    sheet.addRow(['SP-EXAMPLE-001', 'Example spare', 'GENERAL', 'Rack A-01 • Bin 01', 250, 10, 2500]);
+    sheet.addRow(['Spare ID', 'Spare Name', 'Category', 'Machine Type', 'Location', 'Cost', 'Quantity', 'Total Cost']);
+    sheet.addRow(['SP-EXAMPLE-001', 'Example spare', 'General', 'GENERAL', 'Rack A-01 • Bin 01', 250, 10, 2500]);
     sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    sheet.columns = [{ width: 20 }, { width: 30 }, { width: 22 }, { width: 26 }, { width: 14 }, { width: 14 }, { width: 18 }];
+    sheet.columns = [{ width: 20 }, { width: 30 }, { width: 24 }, { width: 22 }, { width: 26 }, { width: 14 }, { width: 14 }, { width: 18 }];
     sheet.getRow(1).font = { bold: true };
     sheet.getRow(1).eachCell(cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0E7FF' } }; });
     const buffer = await workbook.xlsx.writeBuffer();
@@ -288,20 +291,20 @@ export default function InventoryPage() {
   const handleDownloadCurrentStock = async () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Current Stock');
-    sheet.addRow(['Spare ID', 'SKU', 'Spare Name', 'Category', 'Machine Type', 'Location', 'Cost', 'Quantity in Hand', 'Unit', 'Total Stock Value']);
+    sheet.addRow(['Spare ID', 'SKU', 'Spare Name', 'Category', 'Machine Type', 'Location', 'Cost', 'Quantity', 'Total Cost']);
     parts.forEach((part) => sheet.addRow([
       part.partId, part.sku, part.name, part.category, part.machineType || 'GENERAL',
-      part.shelfLocation || '', part.unitCost, part.stock, part.unit, part.stock * part.unitCost,
+      part.shelfLocation || '', part.unitCost, part.stock, part.stock * part.unitCost,
     ]));
     sheet.views = [{ state: 'frozen', ySplit: 1 }];
-    sheet.columns = [18, 18, 32, 24, 20, 24, 14, 18, 12, 20].map((width) => ({ width }));
+    sheet.columns = [18, 18, 32, 24, 20, 24, 14, 14, 18].map((width) => ({ width }));
     sheet.getRow(1).font = { bold: true };
     sheet.getRow(1).eachCell((cell) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE0E7FF' } }; });
     const buffer = await workbook.xlsx.writeBuffer();
     const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `current-stock-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    anchor.download = `spare-stock-template-${new Date().toISOString().slice(0, 10)}.xlsx`;
     anchor.click();
     URL.revokeObjectURL(url);
     showToast(`Downloaded current stock for ${parts.length} spare parts.`, 'success');
@@ -608,15 +611,39 @@ export default function InventoryPage() {
   };
 
   const handleEditStock = async (part: SparePart) => {
-    const value = window.prompt(`Enter quantity in hand for ${part.name} (${part.unit}):`, String(part.stock));
+    const name = window.prompt('Spare name:', part.name);
+    if (name === null) return;
+    const category = window.prompt('Category:', part.category);
+    if (category === null) return;
+    const value = window.prompt(`Quantity in hand (${part.unit}):`, String(part.stock));
     if (value === null) return;
     const stock = Number(value.trim());
+    if (!name.trim()) {
+      showToast('Spare name cannot be empty.', 'warning');
+      return;
+    }
+    if (!category.trim()) {
+      showToast('Category cannot be empty.', 'warning');
+      return;
+    }
     if (!Number.isInteger(stock) || stock < 0) {
       showToast('Enter a whole number of zero or more.', 'warning');
       return;
     }
-    await adjustPartStock(part.partId, stock - part.stock);
-    showToast(`${part.sku} quantity updated to ${stock} ${part.unit}.`, 'success');
+    const updates = { name: name.trim(), category: category.trim(), stock, currentStock: stock };
+    try {
+      const response = await fetch('/api/parts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ partId: part.partId, updates }),
+      });
+      if (!response.ok) throw new Error('Could not save spare changes.');
+      const updated = parts.map((item) => item.partId === part.partId ? { ...item, ...updates } : item);
+      setParts(updated);
+      showToast(`${part.sku} details and stock updated.`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not save spare changes.', 'error');
+    }
   };
 
   const handleOpenIssueModal = (part?: SparePart) => {
@@ -1124,7 +1151,7 @@ export default function InventoryPage() {
               }} />
             </label>
           <button type="button" onClick={() => void downloadSpareTemplate()} className="text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 px-3.5 py-2 rounded-xl transition flex items-center gap-1.5"><Download className="w-4 h-4" />Sample Excel</button>
-          {isStorePersonOrAdmin && <button type="button" onClick={() => void handleDownloadCurrentStock()} className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition flex items-center gap-1.5"><Download className="w-4 h-4" />Download Stock</button>}
+          {isStorePersonOrAdmin && <button type="button" onClick={() => void handleDownloadCurrentStock()} className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition flex items-center gap-1.5"><Download className="w-4 h-4" />Download &amp; Edit Stock</button>}
           </>
           <Link
             href="/dashboard/store-inbox"
