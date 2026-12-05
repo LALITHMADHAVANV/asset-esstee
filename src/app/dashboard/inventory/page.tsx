@@ -1665,6 +1665,17 @@ export default function InventoryPage() {
                 )}
               </div>
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 flex-wrap">
+                {isStorePersonOrAdmin && <div className="flex items-center gap-2 flex-wrap">
+                  <button type="button" onClick={() => void handleDownloadCurrentStock()} className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5"><Download className="w-3.5 h-3.5" />Download Stock</button>
+                  <label className={`text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded-xl transition flex items-center gap-1.5 cursor-pointer ${spareImportBusy ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <Upload className="w-3.5 h-3.5" />{spareImportBusy ? 'Importing…' : 'Import Edited Stock'}
+                    <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" className="hidden" disabled={spareImportBusy} onChange={(event) => {
+                      const file = event.currentTarget.files?.[0];
+                      event.currentTarget.value = '';
+                      if (file) void handleSpareImport(file);
+                    }} />
+                  </label>
+                </div>}
                 <div className="flex items-center gap-2 flex-grow max-w-xl">
                   <div className="relative flex-grow">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
