@@ -162,8 +162,10 @@ export interface QuotationApprovalRequest {
   quotationMimeType: string;
   quotationData?: string;
   assetId?: string;
+  assetIds?: string[];
   machineMake?: string;
   machineType?: string;
+  remark?: string;
   status: RelocationDcStatus;
   requestedById: string;
   requestedBy: string;
