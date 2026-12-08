@@ -1,5 +1,8 @@
 'use client';
 
+import { ASSET_CATEGORIES } from '@/lib/machineCatalog';
+import type { AssetCategory } from '@/types/cmms';
+
 import { textValue } from '@/lib/textValue';
 
 import { assetScanUrl } from '@/lib/scanUrl';
@@ -24,6 +27,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 
 export interface BulkQrAsset {
+  category?: AssetCategory;
   id: string;
   mcNo?: string;
   serialNo?: string;
@@ -94,6 +98,7 @@ export function BulkQrPrintModal({
   const [rangeEnd, setRangeEnd] = useState<number>(() => Math.min(assets.length, 34));
 
   // Filters
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [lineFilter, setLineFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -146,6 +151,9 @@ export function BulkQrPrintModal({
   // Filter pool based on line and search query
   const filteredPool = useMemo(() => {
     return assets.filter((a) => {
+      const category = a.category === 'TABLE' || a.category === 'CHAIR' ? 'FURNITURE'
+        : a.category === 'LIGHT' || a.category === 'FAN' ? 'UTILITY' : a.category || 'MACHINE';
+      if (categoryFilter !== 'ALL' && category !== categoryFilter) return false;
       if (lineFilter !== 'ALL') {
         const line = a.currentLine || a.location || a.unit || '';
         if (!line.toLowerCase().includes(lineFilter.toLowerCase())) return false;
@@ -164,7 +172,7 @@ export function BulkQrPrintModal({
 
       return true;
     });
-  }, [assets, lineFilter, searchQuery]);
+  }, [assets, categoryFilter, lineFilter, searchQuery]);
 
   // Sync limits when filtered pool changes
   useEffect(() => {
@@ -175,18 +183,6 @@ export function BulkQrPrintModal({
       setRangeEnd(Math.max(1, filteredPool.length));
     }
   }, [filteredPool.length]);
-
-  // Initialize selectedIds when switching to custom mode or when pool loads
-  useEffect(() => {
-    if (filteredPool.length > 0 && selectedIds.size === 0) {
-      const initial = new Set<string>();
-      const limit = Math.min(filteredPool.length, chosenCount || 34);
-      for (let i = 0; i < limit; i++) {
-        initial.add(filteredPool[i].id);
-      }
-      setSelectedIds(initial);
-    }
-  }, [filteredPool]);
 
   // Determine final items to print
   const itemsToPrint = useMemo(() => {
@@ -250,10 +246,22 @@ export function BulkQrPrintModal({
 
   // Render individual sticker based on selected format
   const renderSticker = (asset: BulkQrAsset, idx: number, isPrintPortal: boolean = false) => {
-    const qrValue = `${assetScanUrl(origin, asset.id)}?brand=${encodeURIComponent(asset.brand || '')}&model=${encodeURIComponent(asset.model || '')}&unit=${encodeURIComponent(asset.unit || '')}&company=${encodeURIComponent(asset.company || effectiveCompanyName)}`;
-    const displayId = asset.mcNo && asset.mcNo !== '-' ? asset.mcNo : asset.id;
+    const displayId = asset.id;
     const serialLabel = asset.serialNo || asset.serialNumber || '';
     const lineLabel = asset.currentLine || asset.location || asset.unit || '';
+    const qrParams = new URLSearchParams({
+      id: asset.id,
+      category: asset.category || 'MACHINE',
+      type: asset.type || '',
+      typeName: asset.typeName || '',
+      brand: asset.brand || '',
+      model: asset.model || '',
+      serialNo: serialLabel,
+      station: asset.location || asset.unit || '',
+      unit: asset.unit || '',
+      company: asset.company || effectiveCompanyName,
+    });
+    const qrValue = `${assetScanUrl(origin, asset.id)}?${qrParams.toString()}`;
 
     // =========================================================================
     // 1. PURE QR CODE (NO TEXT AT ALL)
@@ -331,7 +339,7 @@ export function BulkQrPrintModal({
             />
           </div>
 
-          {/* Machine Number / Serial Number */}
+          {/* Asset Identity */}
           <div className="mt-1.5 text-center w-full px-1">
             <div className="font-mono font-black text-xs sm:text-sm print:text-[9.5pt] text-slate-950 tracking-wider truncate">
               {displayId}
@@ -391,7 +399,7 @@ export function BulkQrPrintModal({
           </div>
           {serialLabel ? (
             <div className="text-[8.5px] print:text-[6pt] font-semibold text-indigo-700 print:text-black truncate font-mono">
-              SN: {serialLabel}
+              {serialLabel}
             </div>
           ) : lineLabel ? (
             <div className="text-[8.5px] print:text-[6pt] font-semibold text-indigo-700 print:text-black truncate">
@@ -530,6 +538,17 @@ export function BulkQrPrintModal({
                 </button>
               </div>
 
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                Asset Category
+                <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs">
+                  <option value="ALL">All Categories</option>
+                  {ASSET_CATEGORIES.map((category) => (
+                    <option key={category.id} value={category.id}>{category.name}</option>
+                  ))}
+                </select>
+              </label>
+
               {/* Number Selection Details */}
               {selectionMode === 'COUNT' && (
                 <div className="flex flex-wrap items-center gap-2">
@@ -655,6 +674,17 @@ export function BulkQrPrintModal({
               
               {/* Left: Sticker Format Pill Buttons */}
               <div className="flex flex-wrap items-center gap-2">
+                <label className="relative flex items-center">
+                  <Search className="absolute left-2.5 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    placeholder="Search assets…"
+                    aria-label="Search assets by ID, machine number, serial number, name, brand, or model"
+                    className="h-8 w-44 pl-8 pr-3 text-[11px] bg-white border border-slate-300 rounded-lg text-slate-800 placeholder:text-slate-400 shadow-2xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  />
+                </label>
                 <span className="text-[11px] font-bold text-slate-700">Print Format:</span>
                 
                 <div className="inline-flex items-center p-0.5 bg-slate-200 rounded-lg text-[11px] font-bold">
@@ -667,7 +697,7 @@ export function BulkQrPrintModal({
                         : 'text-slate-700 hover:text-slate-900'
                     }`}
                   >
-                    QR Code + S/N
+                    QR + Asset + Serial
                   </button>
 
                   <button
@@ -775,7 +805,7 @@ export function BulkQrPrintModal({
                 Previewing <span className="text-indigo-600 font-extrabold">{itemsToPrint.length}</span> QR codes (Page details will be 100% hidden when printing)
               </span>
               <span className="text-slate-400">
-                Format: {stickerFormat === 'QR_ONLY' ? 'QR Code + S/N' : stickerFormat === 'PURE_QR' ? 'Pure QR Only' : 'QR + Details'}
+                Format: {stickerFormat === 'QR_ONLY' ? 'QR + Asset + Serial' : stickerFormat === 'PURE_QR' ? 'Pure QR Only' : 'QR + Details'}
               </span>
             </div>
 

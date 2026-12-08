@@ -198,7 +198,8 @@ export function MechanicDeskDashboard({
   }, [selectedTicketToResolve, targetMachineForResolve]);
 
   const compatibleSpares = useMemo(() => {
-    if (!selectedTicketToResolve || showAllSparesOverride) return parts;
+    if (!selectedTicketToResolve) return parts;
+    if (showAllSparesOverride) return parts;
     return filterSparesForMachine(parts, targetMachineForResolve || selectedTicketToResolve.machineType || selectedTicketToResolve.machineId);
   }, [selectedTicketToResolve, showAllSparesOverride, parts, targetMachineForResolve]);
 
@@ -216,7 +217,8 @@ export function MechanicDeskDashboard({
   }, [ticketToStart, machines]);
 
   const startCompatibleSpares = useMemo(() => {
-    if (!ticketToStart || startShowAllSpares) return parts;
+    if (!ticketToStart) return parts;
+    if (startShowAllSpares) return parts;
     return filterSparesForMachine(parts, ticketToStartMachine || ticketToStart.machineType || ticketToStart.machineId);
   }, [ticketToStart, startShowAllSpares, parts, ticketToStartMachine]);
 
@@ -792,6 +794,12 @@ export function MechanicDeskDashboard({
                   {activeJob.urgency}
                 </span>
                 <span className="text-xs font-mono font-bold text-slate-700">{activeJob.id}</span>
+                {activeJob.reportedAt && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                    <Clock className="w-3 h-3" />
+                    Reported {new Date(activeJob.reportedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
               </div>
 
               <h2 className="text-xl font-black text-slate-900">
@@ -1118,7 +1126,6 @@ export function MechanicDeskDashboard({
                     value={row.qty}
                     onChange={(e) => handleStartSpareQtyChange(idx, e.target.value === '' ? 0 : Number(e.target.value))}
                     onBlur={() => handleStartSpareQtyBlur(idx)}
-                    disabled={!row.partId}
                     className="w-16 px-2 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-center disabled:opacity-40"
                   />
                   {startSpareParts.length > 1 && (

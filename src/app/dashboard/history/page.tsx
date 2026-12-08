@@ -53,7 +53,7 @@ import {
   QrCode,
 } from 'lucide-react';
 
-export type AssetCategory = 'MACHINE' | 'FURNITURE' | 'UTILITY' | 'VEHICLE';
+export type AssetCategory = 'MACHINE' | 'FURNITURE' | 'UTILITY' | 'VEHICLE' | 'APPLIANCES';
 
 export type StageStatus = 'COMPLETED' | 'IN_PROGRESS' | 'DELAYED' | 'NOT_ASSIGNED' | 'PARTIAL' | 'NA';
 
@@ -232,6 +232,16 @@ const CATEGORIES_META: {
       text: 'text-teal-800',
       accent: 'bg-teal-600',
       headerBg: 'bg-gradient-to-r from-teal-50/80 via-white to-slate-50',
+    },
+  },
+  {
+    id: 'APPLIANCES', title: 'Appliances History',
+    subtitle: 'Laptops, TVs, Printers & Other Appliances', icon: Zap,
+    theme: {
+      bg: 'bg-violet-50/50', border: 'border-violet-200',
+      badgeBg: 'bg-violet-50 text-violet-800 border-violet-200',
+      text: 'text-violet-800', accent: 'bg-violet-600',
+      headerBg: 'bg-gradient-to-r from-violet-50/80 via-white to-slate-50',
     },
   },
   {
@@ -427,7 +437,7 @@ export default function HistoryPage() {
           model: m.model || 'Standard',
           brand: m.brand || 'OEM',
           category: (m.category as any) || 'MACHINE',
-          categoryLabel: m.category === 'FURNITURE' ? 'Furniture' : m.category === 'UTILITY' ? 'Utility' : m.category === 'VEHICLE' ? 'Vehicle' : 'Machine',
+          categoryLabel: m.category === 'APPLIANCES' ? 'Appliances' : m.category === 'FURNITURE' ? 'Furniture' : m.category === 'UTILITY' ? 'Utility' : m.category === 'VEHICLE' ? 'Vehicle' : 'Machine',
           subCategory: subCat,
           location: locName,
           unit: formatRelocationLocation(m),
@@ -463,6 +473,7 @@ export default function HistoryPage() {
       name: item.name,
       brand: item.brand,
       model: item.model,
+      category: item.category,
       type: item.subCategory || item.category,
       typeName: item.categoryLabel,
       unit: item.unit,
@@ -2035,6 +2046,7 @@ export default function HistoryPage() {
               <option value="ALL">All Groups</option>
               <option value="MACHINE">Machine</option>
               <option value="FURNITURE">Furniture</option>
+              <option value="APPLIANCES">Appliances</option>
               <option value="UTILITY">Utilities</option>
               <option value="VEHICLE">Vehicle</option>
             </select>
@@ -2557,7 +2569,17 @@ export default function HistoryPage() {
             <div className="bg-slate-50/80 p-4 rounded-2xl border-2 border-dashed border-slate-200 flex flex-col items-center text-center space-y-3">
               <div className="p-3 bg-white rounded-2xl border-2 border-slate-900 shadow-xs">
                 <QRCodeSVG
-                  value={`${assetScanUrl(typeof window !== 'undefined' ? window.location.origin : '', selectedQrAsset.assetId)}?brand=${encodeURIComponent(selectedQrAsset.brand)}&model=${encodeURIComponent(selectedQrAsset.model)}&unit=${encodeURIComponent(selectedQrAsset.unit)}`}
+                  value={`${assetScanUrl(typeof window !== 'undefined' ? window.location.origin : '', selectedQrAsset.assetId)}?${new URLSearchParams({
+                    id: selectedQrAsset.assetId,
+                    category: selectedQrAsset.category,
+                    type: selectedQrAsset.subCategory || '',
+                    typeName: selectedQrAsset.categoryLabel,
+                    brand: selectedQrAsset.brand,
+                    model: selectedQrAsset.model,
+                    serialNo: selectedQrAsset.serialNo,
+                    unit: selectedQrAsset.unit,
+                    area: selectedQrAsset.location || '',
+                  }).toString()}`}
                   size={160}
                   level="H"
                   bgColor="#ffffff"
@@ -2620,7 +2642,17 @@ export default function HistoryPage() {
         <div id="single-qr-print-portal" className="hidden print:flex flex-col items-center justify-center p-6 bg-white">
           <div className="p-4 bg-white rounded-2xl border-2 border-black flex flex-col items-center text-center">
             <QRCodeSVG
-              value={`${assetScanUrl(typeof window !== 'undefined' ? window.location.origin : '', selectedQrAsset.assetId)}?brand=${encodeURIComponent(selectedQrAsset.brand)}&model=${encodeURIComponent(selectedQrAsset.model)}&unit=${encodeURIComponent(selectedQrAsset.unit)}`}
+              value={`${assetScanUrl(typeof window !== 'undefined' ? window.location.origin : '', selectedQrAsset.assetId)}?${new URLSearchParams({
+                id: selectedQrAsset.assetId,
+                category: selectedQrAsset.category,
+                type: selectedQrAsset.subCategory || '',
+                typeName: selectedQrAsset.categoryLabel,
+                brand: selectedQrAsset.brand,
+                model: selectedQrAsset.model,
+                serialNo: selectedQrAsset.serialNo,
+                unit: selectedQrAsset.unit,
+                area: selectedQrAsset.location || '',
+              }).toString()}`}
               size={180}
               level="H"
               bgColor="#ffffff"

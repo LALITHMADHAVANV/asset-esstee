@@ -1,4 +1,5 @@
 export type AssetCategory =
+  | 'APPLIANCES' // Laptops, TVs, printers and other appliances
   | 'MACHINE' // Sewing & Industrial Machinery
   | 'FURNITURE' // Furniture: Work Tables, Cutting Tables, Operator & Supervisor Chairs, Workshop Stools
   | 'TABLE' // Work Tables (backward compatibility)
@@ -152,6 +153,32 @@ export interface Machine {
   }[];
 }
 
+export type RelocationDcStatus = 'PENDING_CEO_APPROVAL' | 'PROCESSING' | 'APPROVED_BY_CEO' | 'REJECTED';
+export type RelocationDcType = 'RETURNABLE_DELIVERY_CHALLAN' | 'DELIVERY_CHALLAN';
+
+export interface QuotationApprovalRequest {
+  id: string;
+  quotationName: string;
+  quotationMimeType: string;
+  quotationData?: string;
+  assetId?: string;
+  assetIds?: string[];
+  machineMake?: string;
+  machineType?: string;
+  remark?: string;
+  status: RelocationDcStatus;
+  requestedById: string;
+  requestedBy: string;
+  requestedAt: string;
+  approvedBy?: string;
+  approvedById?: string;
+  approvedAt?: string;
+  rejectedBy?: string;
+  rejectedById?: string;
+  rejectedAt?: string;
+  reviewNote?: string;
+}
+
 export interface AssetLogEntry {
   id: string;
   machineId: string;
@@ -219,6 +246,8 @@ export interface RepairTicket {
   id: string; // e.g., "WO-1091"
   machineId: string;
   machineType: string;
+  assetCategory?: AssetCategory;
+  assetCategoryLabel?: string;
   line: string;
   unit?: string;
   reportedAt: string; // ISO date string

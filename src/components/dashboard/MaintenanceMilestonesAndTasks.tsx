@@ -93,6 +93,21 @@ function toDateKey(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function formatWorkDuration(totalSeconds: number): string {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return hours > 0
+    ? `${hours}h ${minutes}m ${seconds.toString().padStart(2, '0')}s`
+    : `${minutes}m ${seconds.toString().padStart(2, '0')}s`;
+}
+
+function getLiveWorkDurationSeconds(startedAt: string, previousMinutes: number, now: number): number {
+  const elapsedMs = now - new Date(startedAt).getTime();
+  const elapsedSeconds = Number.isFinite(elapsedMs) ? Math.floor(elapsedMs / 1000) : 0;
+  return Math.max(0, previousMinutes * 60 + elapsedSeconds);
+}
+
 export function MaintenanceMilestonesAndTasks({
   repairs = [],
   ppmSchedules = [],
@@ -138,8 +153,14 @@ export function MaintenanceMilestonesAndTasks({
   const [currentMonthDate, setCurrentMonthDate] = useState<Date>(
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1)
   );
+  const [liveTimestamp, setLiveTimestamp] = useState<number>(() => Date.now());
 
   const [liveTechUsers, setLiveTechUsers] = useState<any[]>([]);
+
+  useEffect(() => {
+    const ticker = setInterval(() => setLiveTimestamp(Date.now()), 1000);
+    return () => clearInterval(ticker);
+  }, []);
 
   useEffect(() => {
     fetch('/api/users')
@@ -1052,10 +1073,19 @@ export function MaintenanceMilestonesAndTasks({
                           <p className="text-xs text-slate-700 font-semibold truncate">
                             {item.title}
                           </p>
-                          <div className="text-[11px] text-slate-400 flex items-center gap-3">
+                          <div className="text-[11px] text-slate-400 flex items-center gap-2 flex-wrap">
                             <span>Technician: <strong className="text-slate-600">{item.attendedBy}</strong></span>
                             <span>•</span>
                             <span>{item.downtime}</span>
+                            {item.type === 'TICKET' && item.ticketObj?.reportedAt && (
+                              <>
+                                <span>•</span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  Reported {new Date(item.ticketObj.reportedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -1231,6 +1261,12 @@ export function MaintenanceMilestonesAndTasks({
                   <div className={`${compact ? 'text-[10px]' : 'text-[11px]'} text-slate-400 font-mono truncate`}>
                     .{task.code} · {task.machineType} · {task.stationNo}
                   </div>
+                  {task.type === 'TICKET' && task.ticketObj?.reportedAt && (
+                    <div className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                      <Clock className="w-3 h-3" />
+                      Reported {new Date(task.ticketObj.reportedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Right: Soft Rounded Badge or Action Button */}
@@ -1295,6 +1331,16 @@ export function MaintenanceMilestonesAndTasks({
                       </div>
                     ) : (
                       <div className="flex items-center gap-1">
+                        {task.ticketObj.startedAt && task.ticketObj.status === 'IN_PROGRESS' && (
+                          <span title="Live work time" className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 whitespace-nowrap">
+                            <Clock className="w-3 h-3 text-emerald-700" />
+                            {formatWorkDuration(getLiveWorkDurationSeconds(
+                              task.ticketObj.startedAt,
+                              task.ticketObj.downtimeMinutes || 0,
+                              liveTimestamp
+                            ))}
+                          </span>
+                        )}
                         {onStopRepair && (
                           <button
                             type="button"
