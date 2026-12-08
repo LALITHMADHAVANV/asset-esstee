@@ -126,26 +126,34 @@ export async function POST(req: Request) {
     if (!fileSignatureMatches(mimeType, bytes)) {
       return NextResponse.json({ error: 'The uploaded file does not match its PDF or image type.' }, { status: 400 });
     }
+    const submittedAssetIds = form.getAll('assetIds');
     const submittedAssetId = form.get('assetId');
-    if (submittedAssetId !== null && typeof submittedAssetId !== 'string') {
+    if (submittedAssetIds.some((value) => typeof value !== 'string') || (submittedAssetId !== null && typeof submittedAssetId !== 'string')) {
       return NextResponse.json({ error: 'Choose a valid asset ID.' }, { status: 400 });
     }
-    const assetId = typeof submittedAssetId === 'string' ? submittedAssetId.trim() : '';
-    if (assetId.length > 100) {
-      return NextResponse.json({ error: 'Asset ID is too long.' }, { status: 400 });
+    const assetIds = [...new Set([
+      ...submittedAssetIds.filter((value): value is string => typeof value === 'string'),
+      ...(typeof submittedAssetId === 'string' ? [submittedAssetId] : []),
+    ].map((id) => id.trim()).filter(Boolean))];
+    if (assetIds.length > 50 || assetIds.some((id) => id.length > 100)) {
+      return NextResponse.json({ error: 'Choose up to 50 valid asset IDs.' }, { status: 400 });
     }
+    const submittedRemark = form.get('remark');
+    if (submittedRemark !== null && typeof submittedRemark !== 'string') {
+      return NextResponse.json({ error: 'Enter a valid remark.' }, { status: 400 });
+    }
+    const remark = typeof submittedRemark === 'string' ? submittedRemark.trim() : '';
+    if (remark.length > 1000) return NextResponse.json({ error: 'Remark must be 1000 characters or fewer.' }, { status: 400 });
 
     let machineMake: string | undefined;
     let machineType: string | undefined;
-    if (assetId) {
-      const asset = await db.collection('machines').findOne({ id: assetId });
-      if (!asset) return NextResponse.json({ error: 'The selected asset ID was not found.' }, { status: 404 });
-      if (typeof asset.brand === 'string' && asset.brand.trim()) machineMake = asset.brand.trim();
-      if (typeof asset.typeName === 'string' && asset.typeName.trim()) {
-        machineType = asset.typeName.trim();
-      } else if (typeof asset.type === 'string' && asset.type.trim()) {
-        machineType = asset.type.trim();
-      }
+    if (assetIds.length) {
+      const assets = await db.collection('machines').find({ id: { $in: assetIds } }).toArray();
+      if (assets.length !== assetIds.length) return NextResponse.json({ error: 'One or more selected asset IDs were not found.' }, { status: 404 });
+      const makes = [...new Set(assets.map((asset) => typeof asset.brand === 'string' ? asset.brand.trim() : '').filter(Boolean))];
+      const types = [...new Set(assets.map((asset) => typeof asset.typeName === 'string' && asset.typeName.trim() ? asset.typeName.trim() : typeof asset.type === 'string' ? asset.type.trim() : '').filter(Boolean))];
+      if (makes.length) machineMake = makes.join(', ');
+      if (types.length) machineType = types.join(', ');
     }
 
     const request: StoredQuotationRequest = {
@@ -153,9 +161,10 @@ export async function POST(req: Request) {
       quotationName: file.name.replace(/[\\/\r\n"]/g, '_').slice(0, 180) || 'quotation',
       quotationMimeType: mimeType,
       quotationData: Buffer.from(bytes).toString('base64'),
-      ...(assetId ? { assetId } : {}),
+      ...(assetIds.length ? { assetId: assetIds[0], assetIds } : {}),
       ...(machineMake ? { machineMake } : {}),
       ...(machineType ? { machineType } : {}),
+      ...(remark ? { remark } : {}),
       status: 'PENDING_CEO_APPROVAL',
       requestedById: sessionUser.uid,
       requestedBy: sessionUser.name,
