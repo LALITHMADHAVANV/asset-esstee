@@ -171,8 +171,10 @@ export interface QuotationApprovalRequest {
   requestedBy: string;
   requestedAt: string;
   approvedBy?: string;
+  approvedById?: string;
   approvedAt?: string;
   rejectedBy?: string;
+  rejectedById?: string;
   rejectedAt?: string;
   reviewNote?: string;
 }

@@ -982,10 +982,6 @@ function SettingsContent() {
   // ─── User Handlers ───
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newRole === 'CEO') {
-      showToast('Cannot create CEO accounts via admin provisioning.', 'error');
-      return;
-    }
     if (!newName.trim() || !newEmail.trim() || !newUsername.trim() || !newPassword.trim()) {
       showToast('Please fill in all mandatory fields', 'error');
       return;
@@ -1407,12 +1403,8 @@ function SettingsContent() {
           {activeTab === 'USERS' && (
             <button
               onClick={() => {
-                const initRole = departments.length > 0 ? departments[0].name : '';
-                if (departments.length > 0) {
-                  setNewRole(initRole);
-                  setNewDepartment(initRole);
-                  setNewTitle(`${departments[0].name} Specialist`);
-                }
+                const initRole = departments.length > 0 ? departments[0].name : 'CEO';
+                handleRoleChange(initRole);
                 setNewZones([]);
                 setIsNewZoneDropdownOpen(false);
                 if (isMechanicRole(initRole, initRole, '') && factoryUnits.length > 0) {
@@ -3426,21 +3418,22 @@ function SettingsContent() {
                   <input id="new-user-username" type="text" required maxLength={64} pattern="[a-zA-Z0-9._-]+" title="Use letters, numbers, dots, underscores, or hyphens." autoComplete="off" autoCapitalize="none" spellCheck={false} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="e.g. sri.admin" className="w-full px-3 py-2 mb-3 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none" />
                   <label className="block font-bold text-slate-700 mb-1">Role / Department *</label>
                   <select
+                    required
                     value={newRole}
                     onChange={(e) => handleRoleChange(e.target.value as UserRole)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
                   >
-                    {departments.length > 0 ? (
-                      departments.map((d) => (
-                        <option key={d.id} value={d.name}>
-                          {d.name}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="" disabled>
-                        No departments created yet (add in Departments tab)
-                      </option>
-                    )}
+                    <option value="CEO">CEO / Executive</option>
+                    <option value="ADMIN">Administrator</option>
+                    <option value="ASSET_MANAGER">Asset Manager</option>
+                    <option value="SENIOR_MECHANIC">Senior Mechanic</option>
+                    <option value="MECHANIC">Mechanic</option>
+                    <option value="SENIOR_ELECTRICIAN">Senior Electrician</option>
+                    <option value="ELECTRICIAN">Electrician</option>
+                    <option value="STORE_PERSON">Store Person</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.name}>{d.name}</option>
+                    ))}
                   </select>
                 </div>
                 <div>
