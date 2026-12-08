@@ -13,6 +13,16 @@ export function detectMachineCategory(
   if (typeof machineOrType === 'string') {
     text = machineOrType.toLowerCase();
   } else {
+    // Machine records carry a canonical class even when their model/name uses
+    // only a vendor code (for example, `OVERLOCK_4_THREAD` or `FLATLOCK_VT`).
+    const machineClass = machineOrType.machineClass?.toUpperCase();
+    if (machineClass === 'OVERLOCK' || machineClass === 'FLATLOCK') {
+      return machineClass;
+    }
+    if (machineClass === 'SINGLE_NEEDLE') {
+      return 'SNLS';
+    }
+
     text = [
       machineOrType.type || '',
       machineOrType.typeName || '',

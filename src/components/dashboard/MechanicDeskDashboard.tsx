@@ -179,8 +179,7 @@ export function MechanicDeskDashboard({
   const [downtimeMinutes, setDowntimeMinutes] = useState(30);
   const [actionTaken, setActionTaken] = useState('');
   const [issuesIdentified, setIssuesIdentified] = useState('');
-  const [repairCost, setRepairCost] = useState<number>(450);
-  const [laborCost, setLaborCost] = useState<number>(250);
+  const [repairCost, setRepairCost] = useState<number>(200);
   const [partsCost, setPartsCost] = useState<number>(200);
   const [repairProofImage, setRepairProofImage] = useState<string | null>(null);
   const [selectedPartId, setSelectedPartId] = useState<string>('');
@@ -256,7 +255,13 @@ export function MechanicDeskDashboard({
   };
 
   const handleStartSpareQtyChange = (idx: number, qty: number) => {
-    setStartSpareParts((prev) => prev.map((row, i) => i === idx ? { ...row, qty: Math.max(1, qty) } : row));
+    setStartSpareParts((prev) => prev.map((row, i) => i === idx ? { ...row, qty } : row));
+  };
+
+  const handleStartSpareQtyBlur = (idx: number) => {
+    setStartSpareParts((prev) => prev.map((row, i) => i === idx
+      ? { ...row, qty: Number.isFinite(row.qty) ? Math.min(99, Math.max(1, row.qty)) : 1 }
+      : row));
   };
 
   const handleConfirmStartWithSpares = async () => {
@@ -264,8 +269,8 @@ export function MechanicDeskDashboard({
     setIsStartingWork(true);
     try {
       const validSpares = startSpareParts
-        .filter((r) => r.partId && r.qty > 0)
-        .map((r) => ({ partId: r.partId, quantity: r.qty }));
+        .filter((r) => r.partId && Number.isFinite(r.qty) && r.qty > 0)
+        .map((r) => ({ partId: r.partId, quantity: Math.min(99, Math.max(1, r.qty)) }));
 
       await startRepairTicket(ticketToStart.id, userName, validSpares);
 
@@ -316,9 +321,6 @@ export function MechanicDeskDashboard({
     setActionTaken(ticket.actionTaken || '');
     setIssuesIdentified(ticket.issuesIdentified || ticket.faultDetails || '');
     setRepairProofImage(ticket.completionProofImage || null);
-    const initialLabor = Math.round((elapsed / 60) * 350);
-    setLaborCost(initialLabor);
-
     // Calculate parts cost from spares already chosen in Step 1 (Spare -> Start -> Complete)
     const existingParts = ticket.partsUsed || [];
     const initialPartsCost = existingParts.reduce((sum, pu) => {
@@ -327,7 +329,7 @@ export function MechanicDeskDashboard({
     }, 0);
 
     setPartsCost(initialPartsCost);
-    setRepairCost(initialLabor + initialPartsCost);
+    setRepairCost(initialPartsCost);
     setSelectedPartId('');
     setSelectedPartQty(1);
     setIsResolveModalOpen(true);
@@ -338,7 +340,7 @@ export function MechanicDeskDashboard({
     const part = parts.find((p) => p.partId === partId);
     const pCost = part ? (part.unitCost || 0) * selectedPartQty : 0;
     setPartsCost(pCost);
-    setRepairCost(laborCost + pCost);
+    setRepairCost(pCost);
   };
 
   const handlePartQtyChange = (qty: number) => {
@@ -347,17 +349,12 @@ export function MechanicDeskDashboard({
     const part = parts.find((p) => p.partId === selectedPartId);
     const pCost = part ? (part.unitCost || 0) * validQty : 0;
     setPartsCost(pCost);
-    setRepairCost(laborCost + pCost);
-  };
-
-  const handleLaborCostChange = (amount: number) => {
-    setLaborCost(amount);
-    setRepairCost(amount + partsCost);
+    setRepairCost(pCost);
   };
 
   const handlePartsCostChange = (amount: number) => {
     setPartsCost(amount);
-    setRepairCost(laborCost + amount);
+    setRepairCost(amount);
   };
 
   const handleRepairProofFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -407,7 +404,6 @@ export function MechanicDeskDashboard({
         partsInput,
         {
           repairCost: Number(repairCost) || 0,
-          laborCost: Number(laborCost) || 0,
           partsCost: Number(partsCost) || 0,
           issuesIdentified: issuesIdentified.trim(),
           proofImage: repairProofImage || undefined,
@@ -1120,7 +1116,8 @@ export function MechanicDeskDashboard({
                     min={1}
                     max={99}
                     value={row.qty}
-                    onChange={(e) => handleStartSpareQtyChange(idx, parseInt(e.target.value) || 1)}
+                    onChange={(e) => handleStartSpareQtyChange(idx, e.target.value === '' ? 0 : Number(e.target.value))}
+                    onBlur={() => handleStartSpareQtyBlur(idx)}
                     disabled={!row.partId}
                     className="w-16 px-2 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-center disabled:opacity-40"
                   />
@@ -1305,18 +1302,7 @@ export function MechanicDeskDashboard({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="bg-white p-2 rounded-xl border border-emerald-100">
-                    <span className="text-[10px] text-slate-500 font-medium block">Labor Cost (₹)</span>
-                    <input
-                      type="number"
-                      min="0"
-                      value={laborCost}
-                      onChange={(e) => handleLaborCostChange(Number(e.target.value) || 0)}
-                      className="w-full text-center mt-1 text-xs font-mono font-bold text-slate-900 border-b border-emerald-200 focus:outline-none"
-                    />
-                  </div>
-
+                <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="bg-white p-2 rounded-xl border border-emerald-100">
                     <span className="text-[10px] text-slate-500 font-medium block">Parts Cost (₹)</span>
                     <input
