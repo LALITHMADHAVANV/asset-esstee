@@ -217,8 +217,8 @@ export async function PATCH(req: Request) {
           status,
           reviewNote,
           ...(status === 'APPROVED_BY_CEO'
-            ? { approvedBy: sessionUser.name, approvedAt: new Date().toISOString() }
-            : { rejectedBy: sessionUser.name, rejectedAt: new Date().toISOString() }),
+            ? { approvedBy: sessionUser.name, approvedById: sessionUser.uid, approvedAt: new Date().toISOString() }
+            : { rejectedBy: sessionUser.name, rejectedById: sessionUser.uid, rejectedAt: new Date().toISOString() }),
           company: db.companyName,
           companySlug: db.tenant,
         },

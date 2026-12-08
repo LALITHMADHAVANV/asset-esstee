@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ExternalLink, LoaderCircle, RotateCw, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -21,27 +21,45 @@ export default function QuotationApprovalsPage() {
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [activeRequestId, setActiveRequestId] = useState('');
+  const previousStatuses = useRef<Record<string, string>>({});
 
-  const loadRequests = useCallback(async () => {
+  const loadRequests = useCallback(async (silent = false) => {
     try {
       const response = await apiFetch('/api/quotation-requests');
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not load approval requests.');
-      setRequests(Array.isArray(result.data) ? result.data : []);
+      const nextRequests: QuotationApprovalRequest[] = Array.isArray(result.data) ? result.data : [];
+      nextRequests.forEach((request) => {
+        const previousStatus = previousStatuses.current[request.id];
+        const reviewerId = request.approvedById || request.rejectedById;
+        if (previousStatus === 'PENDING_CEO_APPROVAL' && request.status !== previousStatus && reviewerId && reviewerId !== user?.uid) {
+          const reviewer = request.approvedBy || request.rejectedBy || 'Another CEO';
+          const decision = request.status === 'REJECTED' ? 'rejected' : 'approved';
+          showToast(`${reviewer} ${decision} quotation ${request.quotationName}.`, request.status === 'REJECTED' ? 'error' : 'info');
+        }
+        previousStatuses.current[request.id] = request.status;
+      });
+      setRequests(nextRequests);
       setPageError('');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not load approval requests.';
       setPageError(message);
-      showToast(message, 'error');
+      if (!silent) showToast(message, 'error');
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [showToast, user?.uid]);
 
   useEffect(() => {
     // The loader updates state only after its API request settles.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (user) void loadRequests();
+  }, [loadRequests, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const interval = window.setInterval(() => void loadRequests(true), 8000);
+    return () => window.clearInterval(interval);
   }, [loadRequests, user]);
 
   const reviewRequest = async (request: QuotationApprovalRequest, status: 'APPROVED_BY_CEO' | 'REJECTED') => {
@@ -112,6 +130,8 @@ export default function QuotationApprovalsPage() {
                         </div>
                         <p className="mt-2 text-xs text-slate-500">Request ID: {request.id}</p>
                         <p className="mt-2 text-[11px] text-slate-400">Requested by {request.requestedBy} · {new Date(request.requestedAt).toLocaleString()}</p>
+                        {request.status === 'APPROVED_BY_CEO' && <p role="status" className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs font-semibold text-emerald-800">Decision update: {request.approvedBy || 'A CEO'} approved this quotation{request.approvedById === user?.uid ? '.' : ' while you were signed in as another CEO.'}</p>}
+                        {request.status === 'REJECTED' && <p role="status" className="mt-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs font-semibold text-rose-800">Decision update: {request.rejectedBy || 'A CEO'} rejected this quotation{request.rejectedById === user?.uid ? '.' : ' while you were signed in as another CEO.'}</p>}
                         {(request.assetIds?.length || request.assetId) && <p className="mt-2 text-xs font-semibold text-slate-700">Asset IDs: {(request.assetIds || [request.assetId]).filter(Boolean).join(', ')}</p>}
                         {request.machineMake && <p className="mt-1 text-xs text-slate-700">Machine make: {request.machineMake}</p>}
                         {request.machineType && <p className="mt-1 text-xs text-slate-700">Machine type: {request.machineType}</p>}
