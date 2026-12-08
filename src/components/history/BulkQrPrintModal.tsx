@@ -85,7 +85,7 @@ export function BulkQrPrintModal({
     return sample?.company || 'Factory Asset Management';
   }, [propCompanyName, assets]);
 
-  // Selection mode: 'COUNT' (chosen number) | 'RANGE' (e.g. # 1 to # 34) | 'CUSTOM' (checkboxes)
+  // Selection mode: 'COUNT' (chosen number) | 'RANGE' (asset ID range) | 'CUSTOM' (checkboxes)
   const [selectionMode, setSelectionMode] = useState<'COUNT' | 'RANGE' | 'CUSTOM'>('COUNT');
 
   // Chosen number input
@@ -94,8 +94,8 @@ export function BulkQrPrintModal({
   });
 
   // Range inputs
-  const [rangeStart, setRangeStart] = useState<number>(1);
-  const [rangeEnd, setRangeEnd] = useState<number>(() => Math.min(assets.length, 34));
+  const [rangeStartId, setRangeStartId] = useState<string>(() => assets[0]?.id || '');
+  const [rangeEndId, setRangeEndId] = useState<string>(() => assets[Math.min(assets.length, 34) - 1]?.id || assets[0]?.id || '');
 
   // Filters
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -179,9 +179,6 @@ export function BulkQrPrintModal({
     if (filteredPool.length > 0 && chosenCount > filteredPool.length) {
       setChosenCount(filteredPool.length);
     }
-    if (rangeEnd > filteredPool.length) {
-      setRangeEnd(Math.max(1, filteredPool.length));
-    }
   }, [filteredPool.length]);
 
   // Determine final items to print
@@ -192,14 +189,17 @@ export function BulkQrPrintModal({
     }
 
     if (selectionMode === 'RANGE') {
-      const startIdx = Math.max(0, (rangeStart || 1) - 1);
-      const endIdx = Math.min(filteredPool.length, Math.max(startIdx + 1, rangeEnd || filteredPool.length));
-      return filteredPool.slice(startIdx, endIdx);
+      const firstIdx = filteredPool.findIndex((asset) => asset.id.toLowerCase() === rangeStartId.trim().toLowerCase());
+      const lastIdx = filteredPool.findIndex((asset) => asset.id.toLowerCase() === rangeEndId.trim().toLowerCase());
+      if (firstIdx < 0 || lastIdx < 0) return [];
+      return filteredPool.slice(Math.min(firstIdx, lastIdx), Math.max(firstIdx, lastIdx) + 1);
     }
 
     // CUSTOM mode
     return filteredPool.filter((a) => selectedIds.has(a.id));
-  }, [selectionMode, chosenCount, rangeStart, rangeEnd, filteredPool, selectedIds]);
+  }, [selectionMode, chosenCount, rangeStartId, rangeEndId, filteredPool, selectedIds]);
+
+  const previewAssets = selectionMode === 'CUSTOM' ? filteredPool : itemsToPrint;
 
   if (!isOpen) return null;
 
@@ -275,10 +275,14 @@ export function BulkQrPrintModal({
           {!isPrintPortal && selectionMode === 'CUSTOM' && (
             <button
               type="button"
+              aria-label={`${selectedIds.has(asset.id) ? 'Deselect' : 'Select'} asset ${asset.id}`}
+              aria-pressed={selectedIds.has(asset.id)}
               onClick={() => toggleSelectAsset(asset.id)}
               className="absolute top-1.5 right-1.5 no-print p-1 rounded hover:bg-slate-100 text-indigo-600 cursor-pointer"
             >
-              <CheckSquare className="w-4 h-4 fill-indigo-600 text-white" />
+              {selectedIds.has(asset.id)
+                ? <CheckSquare className="w-4 h-4 fill-indigo-600 text-white" />
+                : <Square className="w-4 h-4 text-slate-400" />}
             </button>
           )}
 
@@ -314,10 +318,14 @@ export function BulkQrPrintModal({
           {!isPrintPortal && selectionMode === 'CUSTOM' && (
             <button
               type="button"
+              aria-label={`${selectedIds.has(asset.id) ? 'Deselect' : 'Select'} asset ${asset.id}`}
+              aria-pressed={selectedIds.has(asset.id)}
               onClick={() => toggleSelectAsset(asset.id)}
               className="absolute top-1.5 right-1.5 no-print p-1 rounded hover:bg-slate-100 text-indigo-600 cursor-pointer"
             >
-              <CheckSquare className="w-4 h-4 fill-indigo-600 text-white" />
+              {selectedIds.has(asset.id)
+                ? <CheckSquare className="w-4 h-4 fill-indigo-600 text-white" />
+                : <Square className="w-4 h-4 text-slate-400" />}
             </button>
           )}
 
@@ -369,10 +377,14 @@ export function BulkQrPrintModal({
         {!isPrintPortal && selectionMode === 'CUSTOM' && (
           <button
             type="button"
+            aria-label={`${selectedIds.has(asset.id) ? 'Deselect' : 'Select'} asset ${asset.id}`}
+            aria-pressed={selectedIds.has(asset.id)}
             onClick={() => toggleSelectAsset(asset.id)}
             className="absolute top-1.5 right-1.5 no-print p-1 rounded hover:bg-slate-100 text-indigo-600 cursor-pointer"
           >
-            <CheckSquare className="w-4 h-4 fill-indigo-600 text-white" />
+            {selectedIds.has(asset.id)
+              ? <CheckSquare className="w-4 h-4 fill-indigo-600 text-white" />
+              : <Square className="w-4 h-4 text-slate-400" />}
           </button>
         )}
 
@@ -616,32 +628,29 @@ export function BulkQrPrintModal({
 
               {selectionMode === 'RANGE' && (
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-bold text-slate-700">From #</span>
+                  <span className="font-bold text-slate-700">From Asset ID</span>
                   <input
-                    type="number"
-                    min={1}
-                    max={filteredPool.length}
-                    value={rangeStart}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
-                      if (!isNaN(v)) setRangeStart(Math.max(1, Math.min(v, rangeEnd)));
-                    }}
-                    className="w-16 h-8 px-2 text-center font-mono font-bold bg-white border border-slate-300 rounded-lg text-indigo-700 shadow-2xs outline-none"
+                    type="text"
+                    list="bulk-qr-asset-ids"
+                    value={rangeStartId}
+                    onChange={(e) => setRangeStartId(e.target.value)}
+                    placeholder="Start asset ID"
+                    className="w-36 h-8 px-2 text-center font-mono font-bold bg-white border border-slate-300 rounded-lg text-indigo-700 shadow-2xs outline-none"
                   />
-                  <span className="font-bold text-slate-700">to #</span>
+                  <span className="font-bold text-slate-700">to Asset ID</span>
                   <input
-                    type="number"
-                    min={rangeStart}
-                    max={filteredPool.length}
-                    value={rangeEnd}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
-                      if (!isNaN(v)) setRangeEnd(Math.max(rangeStart, Math.min(v, filteredPool.length)));
-                    }}
-                    className="w-16 h-8 px-2 text-center font-mono font-bold bg-white border border-slate-300 rounded-lg text-indigo-700 shadow-2xs outline-none"
+                    type="text"
+                    list="bulk-qr-asset-ids"
+                    value={rangeEndId}
+                    onChange={(e) => setRangeEndId(e.target.value)}
+                    placeholder="End asset ID"
+                    className="w-36 h-8 px-2 text-center font-mono font-bold bg-white border border-slate-300 rounded-lg text-indigo-700 shadow-2xs outline-none"
                   />
+                  <datalist id="bulk-qr-asset-ids">
+                    {filteredPool.map((asset) => <option key={asset.id} value={asset.id} />)}
+                  </datalist>
                   <span className="text-slate-500 font-semibold">
-                    ({Math.max(0, rangeEnd - rangeStart + 1)} assets)
+                    ({itemsToPrint.length} assets)
                   </span>
                 </div>
               )}
@@ -826,7 +835,7 @@ export function BulkQrPrintModal({
                   : 'grid-cols-3'
               }`}
             >
-              {itemsToPrint.map((asset, idx) => renderSticker(asset, idx, false))}
+              {previewAssets.map((asset, idx) => renderSticker(asset, idx, false))}
             </div>
           </div>
 
