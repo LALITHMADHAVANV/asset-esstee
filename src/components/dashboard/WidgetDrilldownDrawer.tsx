@@ -158,7 +158,8 @@ export function WidgetDrilldownDrawer({
 
     // 1. OPEN TICKETS
     if (type === 'open_tickets') {
-      const open = repairs.filter((r) => r.status !== 'COMPLETED');
+      const open = repairs.filter((r) => r.status !== 'COMPLETED' && r.status !== 'REJECTED');
+      const major = repairs.filter((r) => r.urgency === 'CRITICAL' || (r.downtimeMinutes || 0) >= 60);
       const assignedToName = textValue(meta?.assignedTo)?.toLowerCase();
       const myOpen = assignedToName
         ? open.filter((r) => r.attendedBy && textValue(r.attendedBy).toLowerCase() === assignedToName)
@@ -181,6 +182,8 @@ export function WidgetDrilldownDrawer({
         filtered = open.filter((r) => r.status === 'ASSIGNED');
       } else if (activeFilter === 'pending') {
         filtered = open.filter((r) => r.status === 'PENDING');
+      } else if (activeFilter === 'major') {
+        filtered = major;
       }
 
       if (searchTerm.trim()) {
@@ -203,6 +206,7 @@ export function WidgetDrilldownDrawer({
         { id: 'in_progress', label: `In Progress (${inProgressCount})` },
         { id: 'assigned', label: `Assigned (${assignedCount})` },
         { id: 'pending', label: `Pending (${pendingCount})` },
+        { id: 'major', label: `Major (${major.length})` },
       ];
 
       return {
@@ -514,6 +518,7 @@ export function WidgetDrilldownDrawer({
 
       const totalDowntimeSaved = completedRepairs.reduce((sum, r) => sum + (r.downtimeMinutes || 0), 0);
       const totalRepairSpend = completedRepairs.reduce((sum, r) => sum + (r.repairCost || 0), 0);
+      const hasRecordedRepairSpend = completedRepairs.some((r) => typeof r.repairCost === 'number');
 
       type UnifiedTask = {
         id: string;
@@ -587,7 +592,7 @@ export function WidgetDrilldownDrawer({
           { label: 'PPM Done', value: completedPpms.length, color: 'text-indigo-600' },
           {
             label: 'Total Spend',
-            value: totalRepairSpend > 0 ? `₹${totalRepairSpend.toLocaleString()}` : `${totalDowntimeSaved}m DT`,
+            value: hasRecordedRepairSpend ? `₹${totalRepairSpend.toLocaleString()}` : `${totalDowntimeSaved}m DT`,
             color: 'text-amber-600',
           },
         ],
@@ -886,6 +891,8 @@ export function WidgetDrilldownDrawer({
     // 11. PENDING REQUISITIONS
     if (type === 'pending_requisitions') {
       const pending = requisitions.filter((r) => r.status.startsWith('PENDING'));
+      const approved = requisitions.filter((r) => ['APPROVED_BY_CEO', 'ORDERED', 'FULFILLED'].includes(r.status));
+      const visibleRequisitions = activeFilter === 'approved' ? approved : pending;
 
       return {
         categoryTitle: 'APPROVALS & REQUISITIONS DRILL-DOWN',
@@ -896,16 +903,19 @@ export function WidgetDrilldownDrawer({
           { label: 'CEO Approval', value: pending.filter((r) => r.status.includes('CEO')).length, color: 'text-purple-600' },
           { label: 'Manager Review', value: pending.filter((r) => r.status.includes('MANAGER')).length, color: 'text-blue-600' },
         ],
-        filterPills: [{ id: 'all', label: `Pending Indents (${pending.length})` }],
+        filterPills: [
+          { id: 'all', label: `Pending Indents (${pending.length})` },
+          { id: 'approved', label: `Approved / Ordered (${approved.length})` },
+        ],
         tableHeaders: ['REQUISITION ID', 'TARGET MACHINE', 'REQUESTED BY', 'EST. COST', 'APPROVAL STATUS', 'ACTIONS'],
-        rows: pending.map((req) => ({
+        rows: visibleRequisitions.map((req) => ({
           id: req.id,
           col1: req.id,
           col2: req.targetMachineId || 'Plant Floor',
           col3: req.requestedBy || 'Store Supervisor',
           badge1: { text: `₹${(req.estimatedCost || 0).toLocaleString()}`, bg: 'bg-slate-100 text-slate-800 font-bold' },
-          badge2: { text: req.status.replace(/_/g, ' '), bg: 'bg-amber-100 text-amber-800' },
-          actionText: 'Review Indent',
+          badge2: { text: req.status.replace(/_/g, ' '), bg: req.status.startsWith('PENDING') ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800' },
+          actionText: req.status.startsWith('PENDING') ? 'Review Indent' : 'View Requisition',
           actionUrl: `/dashboard/requisition`,
         })),
         bottomAction: { label: 'Manage Approvals in Store Desk →', url: '/dashboard/requisition' },

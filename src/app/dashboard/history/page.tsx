@@ -16,6 +16,7 @@ import { PersonnelWorkHistoryTable } from '@/components/history/PersonnelWorkHis
 import { QRCodeSVG } from 'qrcode.react';
 import { BulkQrPrintModal, BulkQrAsset } from '@/components/history/BulkQrPrintModal';
 import { subscribeMachines, subscribeRepairs, subscribePPMSchedules } from '@/lib/services/cmmsService';
+import { machines as originalImageMachines } from '../../../../outputs/machine-import/machines.json';
 import type { Machine, RepairTicket, PPMSchedule } from '@/types/cmms';
 import { formatAssetLocation, cleanRelocationLocation, formatRelocationLocation, formatRelocationEndpoint } from '@/lib/formatters';
 import {
@@ -343,9 +344,28 @@ export default function HistoryPage() {
     const validMachines = liveMachines.filter(
       (machine) => machine && typeof machine.id === 'string' && textValue(machine.id).trim().length > 0
     );
+    // The original asset import contains 14 machines added after the 342-row
+    // plant registry. Include them when the live collection has not returned
+    // those IDs yet, while preferring live records whenever IDs match.
+    const liveIds = new Set(validMachines.map((machine) => textValue(machine.id).trim().toLowerCase()));
+    const registryFallback = originalImageMachines
+      .filter((machine) => !liveIds.has(textValue(machine.id).trim().toLowerCase()))
+      .map((machine) => ({
+        ...machine,
+        name: `${machine.brand || ''} ${machine.type || 'Machine'}`.trim(),
+        category: 'MACHINE',
+        typeName: machine.type,
+        status: 'ACTIVE',
+        cost: 0,
+        currentLine: 'Line 01',
+        stationNo: machine.serialNo || machine.id,
+        totalDowntimeMinutes: 0,
+        unit: machine.unit || 'UNIT - 1',
+      } as Machine));
+    const completeMachines = [...validMachines, ...registryFallback];
     const scopedLiveMachines = !isAdmin
-      ? validMachines.filter((m) => matchesUnit(m.unit, effectiveUnit))
-      : validMachines;
+      ? completeMachines.filter((m) => matchesUnit(m.unit, effectiveUnit))
+      : completeMachines;
     const scopedInitialItems = !isAdmin
       ? items.filter((i) => matchesUnit(i.unit, effectiveUnit))
       : items;

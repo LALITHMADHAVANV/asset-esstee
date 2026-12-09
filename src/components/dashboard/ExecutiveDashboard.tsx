@@ -131,6 +131,15 @@ export function ExecutiveDashboard({
 
   const totalActivitiesCompleted = completedRepairs + completedPpm;
 
+  const majorProblemTickets = useMemo(
+    () => repairs.filter((r) => r.urgency === 'CRITICAL' || (r.downtimeMinutes || 0) >= 60),
+    [repairs]
+  );
+  const approvedMaintenanceRequisitions = useMemo(
+    () => requisitions.filter((req) => ['APPROVED_BY_CEO', 'FULFILLED', 'ORDERED'].includes(req.status)),
+    [requisitions]
+  );
+
   // Real Repair Cost Calculation (parts cost + technician labor)
   const totalRepairCost = useMemo(() => {
     return repairs.reduce((acc, r) => {
@@ -145,17 +154,16 @@ export function ExecutiveDashboard({
 
   // Real Maintenance Cost (PPM routines + approved requisitions)
   const totalMaintenanceCost = useMemo(() => {
-    const reqCost = requisitions
-      .filter((req) => req.status === 'APPROVED_BY_CEO' || req.status === 'FULFILLED' || req.status === 'ORDERED')
+    const reqCost = approvedMaintenanceRequisitions
       .reduce((acc, req) => acc + (req.estimatedCost || 0), 0);
     const ppmCost = ppmSchedules.filter((p) => p.status === 'COMPLETED').length * 450;
     return reqCost + ppmCost;
-  }, [requisitions, ppmSchedules]);
+  }, [approvedMaintenanceRequisitions, ppmSchedules]);
 
   // Real Major Problems Count (critical urgency or high downtime)
   const majorProblemsCount = useMemo(() => {
-    return repairs.filter((r) => r.urgency === 'CRITICAL' || (r.downtimeMinutes && r.downtimeMinutes >= 60)).length;
-  }, [repairs]);
+    return majorProblemTickets.length;
+  }, [majorProblemTickets]);
 
   // Real Machines Recommended for Replacement
   const machineReplacements = useMemo(() => {
@@ -371,6 +379,15 @@ export function ExecutiveDashboard({
     };
   }, [repairs, parts, requisitions, machines]);
 
+  const recurringPatterns = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const repair of repairs) {
+      const key = textValue(repair.faultCategory || repair.faultDetails || 'Mechanical fault').trim();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return Array.from(counts.entries()).filter(([, count]) => count > 1).length;
+  }, [repairs]);
+
   // ─── 7. REAL RECURRING PROBLEMS / MAJOR EVENTS ────────────────────────
   const recurringProblems = useMemo(() => {
     const faultMap: Record<string, { problem: string; count: number; mechanics: Set<string> }> = {};
@@ -444,7 +461,7 @@ export function ExecutiveDashboard({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Card 1: Maintenance Activities Completed */}
         <div
-          onClick={() => openDrillDown('open_tickets', 'Completed Activities Drilldown')}
+          onClick={() => openDrillDown('completed_tasks', 'Completed Activities Drilldown')}
           className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-blue-300 hover:shadow-sm transition cursor-pointer group"
         >
           <div>
@@ -476,23 +493,23 @@ export function ExecutiveDashboard({
               <Coins className="w-5 h-5" />
             </div>
             <div className="text-xs font-semibold text-slate-600">
-              Total Repair Cost
+              Estimated Repair Cost
             </div>
             <div className="text-3xl font-black text-slate-900 mt-2 font-mono">
               {formatMoney(totalRepairCost)}
             </div>
             <div className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 mt-1.5">
-              <span>{repairs.length} total work orders</span>
+              <span>{repairs.length} work orders · estimated</span>
             </div>
           </div>
           <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
-            Computed from parts consumed &amp; technician hours.
+            Uses catalog parts cost and estimated labour at ₹300/hour.
           </div>
         </div>
 
         {/* Card 3: Total Maintenance Cost */}
         <div
-          onClick={() => openDrillDown('pending_requisitions', 'Maintenance Procurement')}
+          onClick={() => openDrillDown('pending_requisitions', 'Maintenance Requisitions', { filterDefault: 'approved' })}
           className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-emerald-300 hover:shadow-sm transition cursor-pointer group"
         >
           <div>
@@ -500,23 +517,23 @@ export function ExecutiveDashboard({
               <Settings className="w-5 h-5" />
             </div>
             <div className="text-xs font-semibold text-slate-600">
-              Total Maintenance Cost
+              Estimated Maintenance Cost
             </div>
             <div className="text-3xl font-black text-slate-900 mt-2 font-mono">
               {formatMoney(totalMaintenanceCost)}
             </div>
             <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 mt-1.5">
-              <span>{ppmSchedules.length} Planned PPM Tasks</span>
+              <span>{completedPpm} completed PPM · {approvedMaintenanceRequisitions.length} approved requisitions</span>
             </div>
           </div>
           <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
-            Preventive service routines &amp; approved requisitions.
+            Uses ₹450 per completed PPM plus approved requisition estimates.
           </div>
         </div>
 
         {/* Card 4: Recurring / Major Problems */}
         <div
-          onClick={() => openDrillDown('open_tickets', 'Major Critical Breakdowns')}
+          onClick={() => openDrillDown('open_tickets', 'Major Problems & Breakdowns', { filterDefault: 'major' })}
           className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-purple-300 hover:shadow-sm transition cursor-pointer group"
         >
           <div>
@@ -530,11 +547,11 @@ export function ExecutiveDashboard({
               {majorProblemsCount}
             </div>
             <div className="inline-flex items-center gap-1 text-xs font-bold text-purple-700 mt-1.5">
-              <span>{recurringProblems.length} Problem Patterns</span>
+              <span>{majorProblemTickets.filter((r) => r.status !== 'COMPLETED' && r.status !== 'REJECTED').length} active · {recurringPatterns} recurring patterns</span>
             </div>
           </div>
           <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
-            Critical tickets or failures lasting &gt; 1 hour.
+            Critical tickets or downtime of at least 60 minutes.
           </div>
         </div>
 
@@ -1342,10 +1359,7 @@ export function ExecutiveDashboard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    showToast(`Approved Capex budget for ${selectedReplacement.machine}! Dispatched to Procurement.`, 'success');
-                    setSelectedReplacement(null);
-                  }}
+                  onClick={() => showToast('Replacement approval is not connected to the procurement workflow.', 'info')}
                   className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold shadow-md shadow-teal-600/20 transition cursor-pointer flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />

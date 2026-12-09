@@ -14,7 +14,7 @@ import {
   ArrowRight,
   Boxes,
   QrCode,
-  Plus,
+  Search,
   RefreshCw,
   Timer,
   Play,
@@ -207,6 +207,7 @@ export function MechanicDeskDashboard({
   const [isSpareModalOpen, setIsSpareModalOpen] = useState(false);
   const [ticketToStart, setTicketToStart] = useState<RepairTicket | null>(null);
   const [startSpareParts, setStartSpareParts] = useState<{ partId: string; qty: number }[]>([]);
+  const [startSpareSearch, setStartSpareSearch] = useState('');
   const [startShowAllSpares, setStartShowAllSpares] = useState(false);
   const [isStartingWork, setIsStartingWork] = useState(false);
   const [stoppingTicketId, setStoppingTicketId] = useState<string | null>(null);
@@ -221,6 +222,14 @@ export function MechanicDeskDashboard({
     if (startShowAllSpares) return parts;
     return filterSparesForMachine(parts, ticketToStartMachine || ticketToStart.machineType || ticketToStart.machineId);
   }, [ticketToStart, startShowAllSpares, parts, ticketToStartMachine]);
+
+  const visibleStartSpares = useMemo(() => {
+    const query = startSpareSearch.trim().toLowerCase();
+    if (!query) return startCompatibleSpares;
+    return startCompatibleSpares.filter((part) =>
+      `${part.name} ${part.sku} ${part.partId}`.toLowerCase().includes(query)
+    );
+  }, [startCompatibleSpares, startSpareSearch]);
 
   // ─── Accept & Start Repair Ticket — opens Spare Selection first ───
   const handleStartRepair = async (ticket: RepairTicket) => {
@@ -239,29 +248,24 @@ export function MechanicDeskDashboard({
       return;
     }
     setTicketToStart(ticket);
-    setStartSpareParts([{ partId: '', qty: 1 }]);
+    setStartSpareParts([]);
+    setStartSpareSearch('');
     setStartShowAllSpares(false);
     setIsSpareModalOpen(true);
   };
 
-  const handleAddStartSpareLine = () => {
-    setStartSpareParts((prev) => [...prev, { partId: '', qty: 1 }]);
+  const toggleStartSpare = (partId: string) => {
+    setStartSpareParts((prev) => prev.some((row) => row.partId === partId)
+      ? prev.filter((row) => row.partId !== partId)
+      : [...prev, { partId, qty: 1 }]);
   };
 
-  const handleRemoveStartSpareLine = (idx: number) => {
-    setStartSpareParts((prev) => prev.filter((_, i) => i !== idx));
+  const handleStartSpareQtyChange = (partId: string, qty: number) => {
+    setStartSpareParts((prev) => prev.map((row) => row.partId === partId ? { ...row, qty } : row));
   };
 
-  const handleStartSpareChange = (idx: number, partId: string) => {
-    setStartSpareParts((prev) => prev.map((row, i) => i === idx ? { ...row, partId } : row));
-  };
-
-  const handleStartSpareQtyChange = (idx: number, qty: number) => {
-    setStartSpareParts((prev) => prev.map((row, i) => i === idx ? { ...row, qty } : row));
-  };
-
-  const handleStartSpareQtyBlur = (idx: number) => {
-    setStartSpareParts((prev) => prev.map((row, i) => i === idx
+  const handleStartSpareQtyBlur = (partId: string) => {
+    setStartSpareParts((prev) => prev.map((row) => row.partId === partId
       ? { ...row, qty: Number.isFinite(row.qty) ? Math.min(99, Math.max(1, row.qty)) : 1 }
       : row));
   };
@@ -1074,7 +1078,7 @@ export function MechanicDeskDashboard({
 
             {/* Workflow Steps Badge */}
             <div className="flex items-center gap-2 text-[11px] font-bold">
-              <span className="px-2.5 py-1 rounded-full bg-indigo-600 text-white">1 Spares</span>
+              <span className="px-2.5 py-1 rounded-full bg-indigo-600 text-white">1 Select Spares</span>
               <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
               <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">2 Start Work</span>
               <ArrowRight className="w-3.5 h-3.5 text-slate-400" />
@@ -1087,12 +1091,12 @@ export function MechanicDeskDashboard({
               <div className="text-amber-700 mt-0.5">{ticketToStart.faultDetails || 'Breakdown reported on floor'}</div>
             </div>
 
-            {/* Spare Parts Rows */}
+            {/* Multi-select spare parts */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                   <Package className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Spare Parts to Use (optional)</span>
+                  <span>Select Spare Parts (optional)</span>
                 </label>
                 <div className="flex items-center gap-2">
                   <button
@@ -1105,53 +1109,57 @@ export function MechanicDeskDashboard({
                 </div>
               </div>
 
-              {startSpareParts.map((row, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <select
-                    value={row.partId}
-                    onChange={(e) => handleStartSpareChange(idx, e.target.value)}
-                    className="flex-1 px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
-                  >
-                    <option value="">-- No spare part --</option>
-                    {startCompatibleSpares.map((p) => (
-                      <option key={p.partId} value={p.partId}>
-                        {p.name} ({p.sku}) — ₹{p.unitCost} · Stock: {p.stock}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min={1}
-                    max={99}
-                    value={row.qty}
-                    onChange={(e) => handleStartSpareQtyChange(idx, e.target.value === '' ? 0 : Number(e.target.value))}
-                    onBlur={() => handleStartSpareQtyBlur(idx)}
-                    className="w-16 px-2 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-center disabled:opacity-40"
-                  />
-                  {startSpareParts.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveStartSpareLine(idx)}
-                      className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-xl transition cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
+              <label className="relative block">
+                <Search className="absolute left-2.5 top-2 w-3.5 h-3.5 text-slate-400" />
+                <input
+                  type="search"
+                  value={startSpareSearch}
+                  onChange={(event) => setStartSpareSearch(event.target.value)}
+                  placeholder="Search spare name, SKU, or ID"
+                  className="w-full h-8 pl-8 pr-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </label>
 
-              <button
-                type="button"
-                onClick={handleAddStartSpareLine}
-                className="flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 cursor-pointer hover:underline"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add another spare part</span>
-              </button>
+              <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+                {visibleStartSpares.length === 0 ? (
+                  <p className="p-3 text-xs text-slate-500">No matching spare parts.</p>
+                ) : visibleStartSpares.map((part) => {
+                  const selected = startSpareParts.find((row) => row.partId === part.partId);
+                  return (
+                    <div key={part.partId} className="flex items-center gap-2 px-3 py-2 hover:bg-slate-50">
+                      <label className="flex min-w-0 flex-1 items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selected)}
+                          onChange={() => toggleStartSpare(part.partId)}
+                          className="h-4 w-4 shrink-0 accent-indigo-600 cursor-pointer"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-semibold text-slate-800">{part.name}</span>
+                          <span className="block truncate text-[10px] text-slate-500">{part.sku} · ₹{part.unitCost} · Stock: {part.stock}</span>
+                        </span>
+                      </label>
+                      {selected && (
+                        <input
+                          aria-label={`Quantity for ${part.name}`}
+                          type="number"
+                          min={1}
+                          max={99}
+                          value={selected.qty || ''}
+                          onChange={(event) => handleStartSpareQtyChange(part.partId, event.target.value === '' ? 0 : Number(event.target.value))}
+                          onBlur={() => handleStartSpareQtyBlur(part.partId)}
+                          className="w-16 px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono font-bold text-center"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] text-slate-500">{startSpareParts.length} spare part(s) selected. Set each quantity before starting work.</p>
             </div>
 
             <p className="text-[10px] text-slate-400 bg-slate-50 rounded-xl p-2.5 border border-slate-200">
-              ℹ️ Spare part selection is optional. If no spare is needed, click &quot;Start Work&quot; directly. You can still add spare usage in the completion form.
+              Spare part selection is optional. Select multiple spares and set each quantity, or start work without selecting any.
             </p>
 
             {/* Action Buttons */}
