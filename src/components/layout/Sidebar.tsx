@@ -403,6 +403,11 @@ export function Sidebar() {
               badgeColor: 'bg-emerald-500 text-white',
             },
             {
+              label: 'Quotation Approvals',
+              href: '/dashboard/quotation-approvals',
+              icon: FileText,
+            },
+            {
               label: 'Process In-Charges',
               href: '/dashboard/mechanic-roster',
               icon: Activity,
