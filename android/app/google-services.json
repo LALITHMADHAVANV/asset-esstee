@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "4803443805",
+    "project_id": "free-d5958",
+    "storage_bucket": "free-d5958.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:4803443805:android:aaec0417c8c2000c3de1b4",
+        "android_client_info": {
+          "package_name": "com.maintenance.module"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAGyoqZ-TOczIfB-VnAIr-YgN5crkyL3-E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
