@@ -235,7 +235,7 @@ export function WidgetDrilldownDrawer({
               r.status === 'IN_PROGRESS'
                 ? 'bg-amber-100 text-amber-800'
                 : r.status === 'ASSIGNED'
-                ? 'bg-blue-100 text-blue-800'
+                ? 'bg-indigo-100 text-indigo-800'
                 : 'bg-slate-100 text-slate-800',
           },
           actionText: 'View Machine & Ticket',
@@ -276,7 +276,7 @@ export function WidgetDrilldownDrawer({
         kpiCards: [
           { label: 'Total PPM', value: ppmSchedules.length, color: 'text-indigo-600' },
           { label: 'Completed', value: completed, color: 'text-emerald-600' },
-          { label: 'Due Soon', value: dueSoon, color: 'text-blue-600' },
+          { label: 'Due Soon', value: dueSoon, color: 'text-indigo-600' },
           { label: 'Compliance', value: `${complianceRate}%`, color: 'text-emerald-600' },
         ],
         filterPills: [
@@ -340,7 +340,7 @@ export function WidgetDrilldownDrawer({
         kpiCards: [
           { label: 'At Risk', value: atRisk.length, color: 'text-amber-600' },
           { label: 'Critical', value: criticalCount, color: 'text-rose-600' },
-          { label: 'In Progress', value: inProgressCount, color: 'text-blue-600' },
+          { label: 'In Progress', value: inProgressCount, color: 'text-indigo-600' },
           { label: 'SLA Target', value: '< 2h', color: 'text-slate-700' },
         ],
         filterPills: [
@@ -418,7 +418,7 @@ export function WidgetDrilldownDrawer({
           col1: p.id,
           col2: p.machineId,
           col3: `PPM: ${p.task}`,
-          badge1: { text: 'PPM', bg: 'bg-purple-100 text-purple-800' },
+          badge1: { text: 'PPM', bg: 'bg-indigo-100 text-indigo-800' },
           badge2: { text: 'OVERDUE', bg: 'bg-rose-600 text-white font-bold' },
           actionText: 'Execute PPM',
           actionUrl: `/dashboard/calendar`,
@@ -430,7 +430,7 @@ export function WidgetDrilldownDrawer({
         mainTitle: title || `Overdue Work Orders & PPM: ${totalOverdue}`,
         kpiCards: [
           { label: 'Total Overdue', value: totalOverdue, color: 'text-rose-600' },
-          { label: 'PPM Overdue', value: overduePpm.length, color: 'text-purple-600' },
+          { label: 'PPM Overdue', value: overduePpm.length, color: 'text-indigo-600' },
           { label: 'Tickets > 4h', value: overdueTickets.length, color: 'text-rose-600' },
           { label: 'Resolution SLA', value: 'Immediate', color: 'text-amber-600' },
         ],
@@ -489,7 +489,7 @@ export function WidgetDrilldownDrawer({
         categoryTitle: 'PERFORMANCE DRILL-DOWN',
         mainTitle: title || `Resolved Work Orders & Repairs: ${completed.length}`,
         kpiCards: [
-          { label: 'Total Resolved', value: completed.length, color: 'text-teal-600' },
+          { label: 'Total Resolved', value: completed.length, color: 'text-emerald-600' },
           { label: 'Avg MTTR', value: `${avgMTTR}m`, color: 'text-indigo-600' },
           { label: 'Mechanical', value: mechanical, color: 'text-slate-800' },
           { label: 'Electrical', value: electrical, color: 'text-slate-800' },
@@ -588,7 +588,7 @@ export function WidgetDrilldownDrawer({
         mainTitle: title || `Completed Tasks & Overhauls (${totalCompletedCount})`,
         kpiCards: [
           { label: 'Total Completed', value: totalCompletedCount, color: 'text-emerald-600' },
-          { label: 'Repairs Fixed', value: completedRepairs.length, color: 'text-teal-600' },
+          { label: 'Repairs Fixed', value: completedRepairs.length, color: 'text-emerald-600' },
           { label: 'PPM Done', value: completedPpms.length, color: 'text-indigo-600' },
           {
             label: 'Total Spend',
@@ -614,7 +614,7 @@ export function WidgetDrilldownDrawer({
           },
           badge2: {
             text: t.kind === 'REPAIR' ? 'REPAIR FIXED' : 'PPM DONE',
-            bg: t.kind === 'REPAIR' ? 'bg-teal-100 text-teal-800 font-bold' : 'bg-indigo-100 text-indigo-800 font-bold',
+            bg: t.kind === 'REPAIR' ? 'bg-emerald-100 text-emerald-800 font-bold' : 'bg-indigo-100 text-indigo-800 font-bold',
           },
           actionText: 'View Proof',
           actionUrl: `/dashboard/calendar?ticketId=${t.id}`,
@@ -703,7 +703,7 @@ export function WidgetDrilldownDrawer({
                 ? 'bg-rose-100 text-rose-800 font-bold'
                 : m.status === 'UNDER_MAINTENANCE'
                 ? 'bg-amber-100 text-amber-800'
-                : 'bg-blue-100 text-blue-800',
+                : 'bg-indigo-100 text-indigo-800',
           },
           actionText: 'View Asset',
           actionUrl: `/dashboard/machines?id=${m.id}`,
@@ -755,7 +755,7 @@ export function WidgetDrilldownDrawer({
           col1: p.id,
           col2: p.machineId,
           col3: `PPM: ${p.task}`,
-          badge1: { text: p.frequency, bg: 'bg-purple-100 text-purple-700' },
+          badge1: { text: p.frequency, bg: 'bg-indigo-100 text-indigo-700' },
           badge2: { text: p.status, bg: 'bg-indigo-100 text-indigo-800' },
           actionText: 'View PPM',
           actionUrl: `/dashboard/calendar`,
@@ -777,8 +777,8 @@ export function WidgetDrilldownDrawer({
         mainTitle: title || `Workflow Stage: ${stageKey.toUpperCase()}`,
         kpiCards: [
           { label: 'Stage Items', value: totalItems, color: 'text-indigo-600' },
-          { label: 'Work Orders', value: stageRepairs.length, color: 'text-blue-600' },
-          { label: 'PPM Tasks', value: stagePpm.length, color: 'text-purple-600' },
+          { label: 'Work Orders', value: stageRepairs.length, color: 'text-indigo-600' },
+          { label: 'PPM Tasks', value: stagePpm.length, color: 'text-amber-600' },
           { label: 'Requisitions', value: stageReqs.length, color: 'text-amber-600' },
         ],
         filterPills: [{ id: 'all', label: `All Stage Items (${totalItems})` }],
@@ -870,7 +870,7 @@ export function WidgetDrilldownDrawer({
           { label: 'Low Stock Items', value: lowStock.length, color: 'text-rose-600' },
           { label: 'Total Catalog', value: parts.length, color: 'text-indigo-600' },
           { label: 'Critical Threshold', value: 'Min Stock', color: 'text-slate-700' },
-          { label: 'Pending Reqs', value: requisitions.length, color: 'text-purple-600' },
+          { label: 'Pending Reqs', value: requisitions.length, color: 'text-amber-600' },
         ],
         filterPills: [{ id: 'all', label: `Low Stock (${lowStock.length})` }],
         tableHeaders: ['PART ID & SKU', 'NAME & COMPATIBILITY', 'CATEGORY', 'CURRENT STOCK', 'STATUS', 'ACTIONS'],
@@ -900,8 +900,8 @@ export function WidgetDrilldownDrawer({
         kpiCards: [
           { label: 'Pending Indents', value: pending.length, color: 'text-amber-600' },
           { label: 'Total Requisitions', value: requisitions.length, color: 'text-indigo-600' },
-          { label: 'CEO Approval', value: pending.filter((r) => r.status.includes('CEO')).length, color: 'text-purple-600' },
-          { label: 'Manager Review', value: pending.filter((r) => r.status.includes('MANAGER')).length, color: 'text-blue-600' },
+          { label: 'CEO Approval', value: pending.filter((r) => r.status.includes('CEO')).length, color: 'text-amber-600' },
+          { label: 'Manager Review', value: pending.filter((r) => r.status.includes('MANAGER')).length, color: 'text-indigo-600' },
         ],
         filterPills: [
           { id: 'all', label: `Pending Indents (${pending.length})` },
@@ -972,7 +972,7 @@ export function WidgetDrilldownDrawer({
           col2: `${tool.toolName} (${tool.serialNo})`,
           col3: `Due: ${tool.returnDue} • Loc: ${tool.location}`,
           badge1: { text: tool.condition, bg: 'bg-emerald-100 text-emerald-800' },
-          badge2: { text: tool.category, bg: 'bg-blue-100 text-blue-800' },
+          badge2: { text: tool.category, bg: 'bg-indigo-100 text-indigo-800' },
           actionText: 'Audit Tool',
           actionUrl: '/dashboard/inventory',
         }));
@@ -1005,7 +1005,7 @@ export function WidgetDrilldownDrawer({
             col1: tool.serialNo,
             col2: tool.toolName,
             col3: `Custody Loan • Due: ${tool.returnDue}`,
-            badge1: { text: tool.condition, bg: 'bg-cyan-100 text-cyan-800' },
+            badge1: { text: tool.condition, bg: 'bg-emerald-100 text-emerald-800' },
             badge2: { text: 'CHECKED OUT', bg: 'bg-amber-100 text-amber-800 font-bold' },
             actionText: 'Audit Tool',
             actionUrl: '/dashboard/inventory',
@@ -1235,7 +1235,7 @@ export function WidgetDrilldownDrawer({
                     </tr>
                   ) : (
                     drawerData.rows.map((row) => (
-                      <tr key={row.id} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition group">
+                      <tr key={row.id} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition group">
                         <td
                           onClick={() => {
                             onClose();

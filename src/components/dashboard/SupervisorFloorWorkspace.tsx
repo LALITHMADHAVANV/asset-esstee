@@ -450,10 +450,10 @@ export function SupervisorFloorWorkspace({
                       const isCompleted = t.status === 'COMPLETED';
 
                       return (
-                        <tr key={t.id} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition group">
+                        <tr key={t.id} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition group">
                           {/* Ticket ID & Urgency */}
                           <td
-                            className="py-2 px-3 cursor-pointer border-r border-b border-slate-200 group-hover:bg-blue-50/70"
+                            className="py-2 px-3 cursor-pointer border-r border-b border-slate-200 group-hover:bg-emerald-50/60"
                             onClick={() => {
                               setSelectedTicketForAssign(t);
                               setIsAssignModalOpen(true);
@@ -510,7 +510,7 @@ export function SupervisorFloorWorkspace({
                                   : isCompleted
                                   ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                                   : t.status === 'IN_PROGRESS'
-                                  ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                  ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
                                   : isUnassigned
                                   ? 'bg-rose-100 text-rose-800 border border-rose-200'
                                   : 'bg-amber-100 text-amber-800 border border-amber-200'
@@ -670,7 +670,7 @@ export function SupervisorFloorWorkspace({
                               ? 'bg-emerald-100 text-emerald-800'
                               : isLeave
                               ? 'bg-slate-100 text-slate-500'
-                              : 'bg-blue-100 text-blue-800'
+                              : 'bg-indigo-100 text-indigo-800'
                           }`}
                         >
                           {isPresent ? 'PRESENT' : isLeave ? 'ON LEAVE' : 'STANDBY'}

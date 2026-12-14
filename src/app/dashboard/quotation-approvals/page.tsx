@@ -91,16 +91,16 @@ export default function QuotationApprovalsPage() {
 
   return (
     <div className="space-y-6">
-      <header className="rounded-2xl bg-slate-950 p-6 text-white shadow-lg">
+      <header className="rounded-2xl bg-white border border-slate-200 p-6 shadow-xs">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">CEO Review</p>
-            <h1 className="mt-1 text-2xl font-black">Quotation Approvals</h1>
-            <p className="mt-2 max-w-2xl text-sm text-slate-300">Review independently submitted quotation requests and attachments. This approval flow is separate from the DC system.</p>
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-600">CEO Review</p>
+            <h1 className="mt-1 text-2xl font-black text-slate-900">Quotation Approvals</h1>
+            <p className="mt-2 max-w-2xl text-sm text-slate-500">Review independently submitted quotation requests and attachments. This approval flow is separate from the DC system.</p>
           </div>
-          <div className="flex items-center gap-2 self-start rounded-xl bg-white/10 px-4 py-3 sm:self-auto">
-            <span className="text-2xl font-black">{pendingCount}</span>
-            <span className="text-xs font-semibold text-slate-300">pending review</span>
+          <div className="flex items-center gap-2 self-start rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 sm:self-auto">
+            <span className="text-2xl font-black font-mono text-amber-700">{pendingCount}</span>
+            <span className="text-xs font-semibold text-amber-800">pending review</span>
           </div>
         </div>
       </header>

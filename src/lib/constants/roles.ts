@@ -11,6 +11,12 @@ export function normalizeRole(role?: string | null): UserRole {
   if (clean.includes('CEO') || clean.includes('EXECUTIVE') || clean.includes('DIRECTOR')) {
     return 'CEO';
   }
+  if (clean === 'HEAD_MECHANIC_MANAGER' || (clean.includes('HEAD') && clean.includes('MECH'))) {
+    return 'HEAD_MECHANIC_MANAGER';
+  }
+  if (clean === 'ASSET_MANAGER' || (clean.includes('ASSET') && clean.includes('MANAGER'))) {
+    return 'ASSET_MANAGER';
+  }
   if (clean.includes('ADMIN') || clean.includes('MANAGER')) {
     return 'ADMIN';
   }
@@ -31,6 +37,9 @@ export function normalizeRole(role?: string | null): UserRole {
   if (clean.includes('ELEC')) {
     return 'ELECTRICIAN';
   }
+  if (clean === 'SERVICE_MECHANIC' || (clean.includes('SERVICE') && clean.includes('MECH'))) {
+    return 'SERVICE_MECHANIC';
+  }
   if (clean.includes('MECH') || clean.includes('TECH')) {
     return 'MECHANIC';
   }
@@ -43,16 +52,21 @@ export function normalizeRole(role?: string | null): UserRole {
  */
 export function canAccessRoute(rawRole: string | null | undefined, pathname: string): boolean {
   const role = normalizeRole(rawRole);
-  // Strip any company prefix (e.g. /esstee/dashboard/inventory -> /dashboard/inventory)
-  const cleanPath = pathname.replace(/^\/[^/]+(?=\/dashboard)/, '');
+  const cleanPath = pathname
+    .replace(/^\/[^/]+(?=\/dashboard)/, '')
+    .replace(/^\/[^/]+(?=\/assigned-repair)/, '');
 
-  // Admin & Asset Manager have full unrestricted access to all pages
-  if (role === 'ADMIN' || role === 'ASSET_MANAGER') {
+  // Admin, Asset Manager, and Head Mechanic Manager have full administrative access
+  if (role === 'ADMIN' || role === 'ASSET_MANAGER' || role === 'HEAD_MECHANIC_MANAGER') {
     return true;
   }
 
-  // Root dashboard and notifications are accessible to all authenticated credentials
-  if (cleanPath === '/dashboard' || cleanPath === '/dashboard/messages') {
+  if (
+    cleanPath === '/dashboard' ||
+    cleanPath === '/dashboard/messages' ||
+    cleanPath === '/assigned-repair' ||
+    cleanPath.startsWith('/assigned-repair/')
+  ) {
     return true;
   }
 
@@ -61,11 +75,14 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
     const ceoAllowed = [
       '/dashboard',
       '/dashboard/messages',
+      '/dashboard/daily-report',
       '/dashboard/asset-types',
       '/dashboard/history',
       '/dashboard/kpi',
+      '/dashboard/allowance',
       '/dashboard/floor-tracker',
       '/dashboard/quotation-approvals',
+      '/dashboard/relocation-requests',
     ];
     return ceoAllowed.some((r) => cleanPath === r || cleanPath.startsWith(`${r}/`));
   }
@@ -83,24 +100,24 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
     return storeAllowed.some((r) => cleanPath === r || cleanPath.startsWith(`${r}/`));
   }
 
-  // 3. MECHANIC & ELECTRICIAN permissions (Floor Technicians)
-  if (role === 'MECHANIC' || role === 'ELECTRICIAN') {
+  // 3. MECHANIC, SERVICE_MECHANIC & ELECTRICIAN permissions
+  if (role === 'MECHANIC' || role === 'SERVICE_MECHANIC' || role === 'ELECTRICIAN') {
     const mechanicAllowed = [
       '/dashboard',
+      '/assigned-repair',
       '/dashboard/calendar',
       '/dashboard/inventory',
       '/dashboard/history',
       '/dashboard/messages',
       '/dashboard/asset-types',
       '/dashboard/floor-tracker',
+      '/dashboard/ppm-scheduler',
     ];
     return mechanicAllowed.some((r) => cleanPath === r || cleanPath.startsWith(`${r}/`));
   }
 
-  // 4. SENIOR_MECHANIC & SENIOR_ELECTRICIAN permissions (Supervisors)
+  // 4. SENIOR_MECHANIC & SENIOR_ELECTRICIAN permissions
   if (role === 'SENIOR_MECHANIC' || role === 'SENIOR_ELECTRICIAN') {
-    // Senior mechanics oversee floor tasks, roster, pending actions, and assets,
-    // but cannot access plant settings or user accounts creation (Admin only).
     const restrictedForSupervisor = [
       '/dashboard/settings',
       '/dashboard/users',

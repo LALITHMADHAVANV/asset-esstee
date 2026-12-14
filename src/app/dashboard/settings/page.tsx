@@ -1288,9 +1288,9 @@ function SettingsContent() {
 
       let rankTier: 'S' | 'A' | 'B' | 'C' = 'B';
       let rankLabel = 'Tier B • Reliable Technician';
-      let rankBg = 'bg-blue-50';
-      let rankText = 'text-blue-700';
-      let rankBorder = 'border-blue-200';
+      let rankBg = 'bg-indigo-50';
+      let rankText = 'text-indigo-700';
+      let rankBorder = 'border-indigo-200';
 
       if (kpiScore >= 93) {
         rankTier = 'S';
@@ -1357,13 +1357,13 @@ function SettingsContent() {
   }, [workerKpiList, kpiSearchQuery, kpiTradeFilter, kpiSortBy]);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="space-y-5 pb-12">
       {/* ─────────────────────────────────────────────────────────────────────────
           HEADER SECTION & TABS
       ────────────────────────────────────────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs">
         <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-[#059669]/10 text-[#059669] flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-600/10 text-emerald-600 flex items-center justify-center shrink-0">
             <Settings className="w-6 h-6" />
           </div>
           <div>
@@ -1385,7 +1385,7 @@ function SettingsContent() {
           {activeTab === 'DEPARTMENTS' && (
             <button
               onClick={() => setIsAddDeptModalOpen(true)}
-              className="px-4 py-2.5 text-xs sm:text-sm font-bold bg-[#059669] hover:bg-[#047857] text-white rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add Department</span>
@@ -1394,7 +1394,7 @@ function SettingsContent() {
           {activeTab === 'UNITS' && (
             <button
               onClick={handleOpenAddUnit}
-              className="px-4 py-2.5 text-xs sm:text-sm font-bold bg-[#059669] hover:bg-[#047857] text-white rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add Factory Unit</span>
@@ -1412,7 +1412,7 @@ function SettingsContent() {
                 }
                 setIsAddUserModalOpen(true);
               }}
-              className="px-4 py-2.5 text-xs sm:text-sm font-bold bg-[#059669] hover:bg-[#047857] text-white rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs transition flex items-center gap-2 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
               <span>Add New User</span>
@@ -1428,11 +1428,11 @@ function SettingsContent() {
         <button
           onClick={() => setActiveTab('DEPARTMENTS')}
           className={`flex items-center gap-2 px-5 py-3.5 text-xs sm:text-sm font-bold border-b-2 transition cursor-pointer shrink-0 ${activeTab === 'DEPARTMENTS'
-            ? 'border-[#059669] text-[#059669] bg-emerald-50/50'
+            ? 'border-emerald-600 text-emerald-600 bg-emerald-50/50'
             : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
         >
-          <Building className={`w-4 h-4 ${activeTab === 'DEPARTMENTS' ? 'text-[#059669]' : 'text-slate-400'}`} />
+          <Building className={`w-4 h-4 ${activeTab === 'DEPARTMENTS' ? 'text-emerald-600' : 'text-slate-400'}`} />
           <span>Departments</span>
           <span className="ml-1.5 px-2 py-0.5 text-[10px] rounded-full bg-slate-100 text-slate-600 font-bold">
             {departments.length}
@@ -1442,11 +1442,11 @@ function SettingsContent() {
         <button
           onClick={() => setActiveTab('UNITS')}
           className={`flex items-center gap-2 px-5 py-3.5 text-xs sm:text-sm font-bold border-b-2 transition cursor-pointer shrink-0 ${activeTab === 'UNITS'
-            ? 'border-[#059669] text-[#059669] bg-emerald-50/50'
+            ? 'border-emerald-600 text-emerald-600 bg-emerald-50/50'
             : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
         >
-          <Building2 className={`w-4 h-4 ${activeTab === 'UNITS' ? 'text-[#059669]' : 'text-slate-400'}`} />
+          <Building2 className={`w-4 h-4 ${activeTab === 'UNITS' ? 'text-emerald-600' : 'text-slate-400'}`} />
           <span>Factory Units & Zones</span>
           <span className="ml-1.5 px-2 py-0.5 text-[10px] rounded-full bg-emerald-100 text-emerald-800 font-bold">
             {factoryUnits.length} Units
@@ -1456,11 +1456,11 @@ function SettingsContent() {
         <button
           onClick={() => setActiveTab('USERS')}
           className={`flex items-center gap-2 px-5 py-3.5 text-xs sm:text-sm font-bold border-b-2 transition cursor-pointer shrink-0 ${activeTab === 'USERS'
-            ? 'border-[#059669] text-[#059669] bg-emerald-50/50'
+            ? 'border-emerald-600 text-emerald-600 bg-emerald-50/50'
             : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
         >
-          <Users className={`w-4 h-4 ${activeTab === 'USERS' ? 'text-[#059669]' : 'text-slate-400'}`} />
+          <Users className={`w-4 h-4 ${activeTab === 'USERS' ? 'text-emerald-600' : 'text-slate-400'}`} />
           <span>User Accounts & Staff</span>
           <span className="ml-1.5 px-2 py-0.5 text-[10px] rounded-full bg-slate-100 text-slate-600 font-bold">
             {users.length} Users
@@ -1470,7 +1470,7 @@ function SettingsContent() {
         <button
           onClick={() => setActiveTab('KPI')}
           className={`flex items-center gap-2 px-5 py-3.5 text-xs sm:text-sm font-bold border-b-2 transition cursor-pointer shrink-0 ${activeTab === 'KPI'
-            ? 'border-[#059669] text-[#059669] bg-emerald-50/50'
+            ? 'border-emerald-600 text-emerald-600 bg-emerald-50/50'
             : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
         >
@@ -1509,7 +1509,7 @@ function SettingsContent() {
             <button
               type="button"
               onClick={() => setIsAddDeptModalOpen(true)}
-              className="bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+              className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-lg flex items-center gap-1.5 shadow-xs transition cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add department</span>
@@ -1518,7 +1518,7 @@ function SettingsContent() {
 
           {departments.length === 0 ? (
             <div className="bg-white border border-slate-200/90 rounded-2xl p-12 text-center space-y-3 shadow-2xs">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#059669] flex items-center justify-center mx-auto">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
                 <Building className="w-6 h-6" />
               </div>
               <h3 className="font-bold text-sm text-slate-800">No departments configured</h3>
@@ -1528,7 +1528,7 @@ function SettingsContent() {
               <button
                 type="button"
                 onClick={() => setIsAddDeptModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add Department</span>
@@ -1543,7 +1543,7 @@ function SettingsContent() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-3.5 h-3.5 rounded-xs bg-[#059669] shrink-0 mt-0.5" />
+                      <span className="w-3.5 h-3.5 rounded-xs bg-emerald-600 shrink-0 mt-0.5" />
                       <h3 className="font-bold text-sm text-slate-900 truncate">
                         {dept.name}
                       </h3>
@@ -1579,7 +1579,7 @@ function SettingsContent() {
                   </p>
 
                   <div>
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-[#eef9f5] text-[#047857] border border-[#a7f3d0]">
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                       {dept.userCount} {dept.userCount === 1 ? 'user' : 'users'}
                     </span>
                   </div>
@@ -1652,7 +1652,7 @@ function SettingsContent() {
               : selectedUnit.status === 'MAINTENANCE'
                 ? 'bg-amber-50 text-amber-800 border-amber-200'
                 : selectedUnit.status === 'EXPANSION'
-                  ? 'bg-blue-50 text-blue-800 border-blue-200'
+                  ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                   : 'bg-slate-100 text-slate-700 border-slate-200';
 
           const statusLabel =
@@ -1684,7 +1684,7 @@ function SettingsContent() {
                     <span className="text-slate-400">Factory Units</span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                     <span className="font-bold text-slate-800">{selectedUnit.name}</span>
-                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-[#059669] border border-emerald-200">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-emerald-600 border border-emerald-200">
                       {selectedUnit.code}
                     </span>
                   </div>
@@ -1702,7 +1702,7 @@ function SettingsContent() {
                   <button
                     type="button"
                     onClick={() => handleOpenAddZone(selectedUnit)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Add Zone</span>
@@ -1715,7 +1715,7 @@ function SettingsContent() {
                 <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                   <div className="space-y-2">
                     <div className="flex items-center gap-2.5 flex-wrap">
-                      <span className="w-4 h-4 rounded-xs bg-[#059669] shrink-0" />
+                      <span className="w-4 h-4 rounded-xs bg-emerald-600 shrink-0" />
                       <h2 className="text-lg font-bold text-slate-900">{selectedUnit.name}</h2>
                       <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
                         {selectedUnit.code}
@@ -1727,7 +1727,7 @@ function SettingsContent() {
 
                     {selectedUnit.campus && (
                       <p className="text-xs text-slate-500 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-[#059669] shrink-0" />
+                        <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                         <span>{selectedUnit.campus}</span>
                       </p>
                     )}
@@ -1745,7 +1745,7 @@ function SettingsContent() {
                       <div className="font-bold text-slate-800">{selectedUnit.headOfMaintenance || 'Unassigned Lead'}</div>
                       {selectedUnit.contactPhone && (
                         <div className="flex items-center gap-1.5 text-slate-600 font-mono mt-1 text-[11px]">
-                          <Phone className="w-3 h-3 text-[#059669]" />
+                          <Phone className="w-3 h-3 text-emerald-600" />
                           <span>{selectedUnit.contactPhone}</span>
                         </div>
                       )}
@@ -1783,7 +1783,7 @@ function SettingsContent() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <Layers className="w-5 h-5 text-[#059669]" />
+                      <Layers className="w-5 h-5 text-emerald-600" />
                       <h3 className="font-bold text-sm text-slate-900">
                         Production Floor Zones in {selectedUnit.code} ({unitZones.length})
                       </h3>
@@ -1796,7 +1796,7 @@ function SettingsContent() {
                   <button
                     type="button"
                     onClick={() => handleOpenAddZone(selectedUnit)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer self-start sm:self-auto"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer self-start sm:self-auto"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Add New Zone</span>
@@ -1813,7 +1813,7 @@ function SettingsContent() {
                     <button
                       type="button"
                       onClick={() => handleOpenAddZone(selectedUnit)}
-                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer"
+                      className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add First Zone</span>
@@ -1844,7 +1844,7 @@ function SettingsContent() {
                                   {z.name}
                                 </h4>
                                 {z.linesCount && (
-                                  <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-[#059669] border border-emerald-200">
+                                  <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-600 border border-emerald-200">
                                     {z.linesCount} Production Lines
                                   </span>
                                 )}
@@ -1854,7 +1854,7 @@ function SettingsContent() {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEditZone(selectedUnit, z)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-[#059669] hover:bg-emerald-50 transition cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition cursor-pointer"
                                   title="Edit Zone Details"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
@@ -1909,7 +1909,7 @@ function SettingsContent() {
                                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/60"
                                       title={m.email}
                                     >
-                                      <Wrench className="w-3 h-3 text-[#059669]" />
+                                      <Wrench className="w-3 h-3 text-emerald-600" />
                                       <span>{m.name}</span>
                                     </span>
                                   ))}
@@ -1926,7 +1926,7 @@ function SettingsContent() {
                             <button
                               type="button"
                               onClick={() => handleOpenEditZone(selectedUnit, z)}
-                              className="text-xs font-semibold text-[#059669] hover:underline flex items-center gap-1 cursor-pointer"
+                              className="text-xs font-semibold text-emerald-600 hover:underline flex items-center gap-1 cursor-pointer"
                             >
                               <span>Edit Zone Details</span>
                               <ChevronRight className="w-3.5 h-3.5" />
@@ -1957,7 +1957,7 @@ function SettingsContent() {
             <div className="bg-white border border-slate-200/90 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <Building2 className="w-5 h-5 text-[#059669]" />
+                  <Building2 className="w-5 h-5 text-emerald-600" />
                   <h3 className="font-bold text-sm text-slate-900">
                     {factoryUnits.length} Manufacturing Plants Configured
                   </h3>
@@ -1970,7 +1970,7 @@ function SettingsContent() {
               <button
                 type="button"
                 onClick={handleOpenAddUnit}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer shrink-0 self-start sm:self-auto"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer shrink-0 self-start sm:self-auto"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add Factory Unit</span>
@@ -1996,7 +1996,7 @@ function SettingsContent() {
                     : u.status === 'MAINTENANCE'
                       ? 'bg-amber-50 text-amber-800 border-amber-200'
                       : u.status === 'EXPANSION'
-                        ? 'bg-blue-50 text-blue-800 border-blue-200'
+                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                         : 'bg-slate-100 text-slate-700 border-slate-200';
 
                 const statusLabel =
@@ -2019,10 +2019,10 @@ function SettingsContent() {
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-start gap-2.5 min-w-0">
-                          <span className="w-3.5 h-3.5 rounded-xs bg-[#059669] shrink-0 mt-0.5 group-hover:scale-110 transition-transform" />
+                          <span className="w-3.5 h-3.5 rounded-xs bg-emerald-600 shrink-0 mt-0.5 group-hover:scale-110 transition-transform" />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <h3 className="font-bold text-sm text-slate-900 group-hover:text-[#059669] transition truncate">
+                              <h3 className="font-bold text-sm text-slate-900 group-hover:text-emerald-600 transition truncate">
                                 {u.name}
                               </h3>
                               <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
@@ -2045,7 +2045,7 @@ function SettingsContent() {
                               e.stopPropagation();
                               handleOpenEditUnit(u);
                             }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-[#059669] hover:bg-emerald-50 transition cursor-pointer"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition cursor-pointer"
                             title="Edit Factory Unit"
                           >
                             <Pencil className="w-3.5 h-3.5" />
@@ -2078,12 +2078,12 @@ function SettingsContent() {
                       <div className="pt-2.5 border-t border-slate-100 space-y-2">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
-                            <Layers className="w-3.5 h-3.5 text-[#059669]" />
+                            <Layers className="w-3.5 h-3.5 text-emerald-600" />
                             <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
                               Configured Zones ({displayZones.length})
                             </span>
                           </div>
-                          <span className="text-[10px] font-bold text-[#059669] group-hover:underline">
+                          <span className="text-[10px] font-bold text-emerald-600 group-hover:underline">
                             View All →
                           </span>
                         </div>
@@ -2136,7 +2136,7 @@ function SettingsContent() {
                           </div>
                           {u.contactPhone && (
                             <div className="flex items-center gap-1 font-mono text-slate-600 shrink-0">
-                              <Phone className="w-3 h-3 text-[#059669]" />
+                              <Phone className="w-3 h-3 text-emerald-600" />
                               <span>{u.contactPhone}</span>
                             </div>
                           )}
@@ -2144,7 +2144,7 @@ function SettingsContent() {
                       )}
 
                       <div className="pt-2 border-t border-slate-100">
-                        <div className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-bold text-[#059669] bg-emerald-50 group-hover:bg-[#059669] group-hover:text-white rounded-xl transition cursor-pointer border border-emerald-200/80">
+                        <div className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-bold text-emerald-600 bg-emerald-50 group-hover:bg-emerald-600 group-hover:text-white rounded-xl transition cursor-pointer border border-emerald-200/80">
                           <span>Manage Zones & Unit Details</span>
                           <ChevronRight className="w-3.5 h-3.5" />
                         </div>
@@ -2171,7 +2171,7 @@ function SettingsContent() {
                 placeholder="Search staff by name, email or employee ID..."
                 value={userSearchQuery}
                 onChange={(e) => setUserSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#059669]/20 focus:border-[#059669] transition"
+                className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition"
               />
             </div>
 
@@ -2222,7 +2222,7 @@ function SettingsContent() {
                   {isLoadingUsers ? (
                     <tr>
                       <td colSpan={6} className="py-12 text-center text-slate-400">
-                        <RefreshCw className="w-6 h-6 mx-auto animate-spin text-[#059669] mb-2" />
+                        <RefreshCw className="w-6 h-6 mx-auto animate-spin text-emerald-600 mb-2" />
                         <p className="text-xs font-semibold">Loading registered users...</p>
                       </td>
                     </tr>
@@ -2237,7 +2237,7 @@ function SettingsContent() {
                     filteredUsers.map((u) => {
                       const roleBadgeStyles =
                         u.role === 'ADMIN'
-                          ? 'bg-purple-50 text-purple-700 border-purple-200'
+                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                           : u.role === 'CEO'
                             ? 'bg-rose-50 text-rose-700 border-rose-200'
                             : u.role.includes('ELECTRICIAN')
@@ -2248,7 +2248,7 @@ function SettingsContent() {
                         <tr key={u.uid} className="hover:bg-slate-50/60 transition group">
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 rounded-full bg-[#059669]/10 text-[#059669] font-black text-xs flex items-center justify-center shrink-0">
+                              <div className="w-8 h-8 rounded-full bg-emerald-600/10 text-emerald-600 font-black text-xs flex items-center justify-center shrink-0">
                                 {u.name ? u.name.charAt(0).toUpperCase() : 'U'}
                               </div>
                               <div>
@@ -2311,7 +2311,7 @@ function SettingsContent() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditUser(u)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-[#059669] hover:bg-emerald-50 transition cursor-pointer"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 transition cursor-pointer"
                                 title="Edit Profile"
                               >
                                 <Pencil className="w-4 h-4" />
@@ -2350,7 +2350,7 @@ function SettingsContent() {
                 placeholder="Search technician by name or assigned line..."
                 value={kpiSearchQuery}
                 onChange={(e) => setKpiSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#059669]/20 focus:border-[#059669] transition"
+                className="w-full pl-9 pr-4 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 transition"
               />
             </div>
 
@@ -2729,7 +2729,7 @@ function SettingsContent() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <span className="w-3.5 h-3.5 rounded-xs bg-[#059669]" />
+                <span className="w-3.5 h-3.5 rounded-xs bg-emerald-600" />
                 <span>Add New Department</span>
               </h3>
               <button
@@ -2750,7 +2750,7 @@ function SettingsContent() {
                   value={newDeptName}
                   onChange={(e) => setNewDeptName(e.target.value)}
                   placeholder="e.g. Sewing Assembly Line 1"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   autoFocus
                 />
               </div>
@@ -2762,7 +2762,7 @@ function SettingsContent() {
                   value={newDeptDesc}
                   onChange={(e) => setNewDeptDesc(e.target.value)}
                   placeholder="e.g. Overlock and flatlock heavy garment assembly"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -2773,7 +2773,7 @@ function SettingsContent() {
                   min="0"
                   value={newDeptUsers}
                   onChange={(e) => setNewDeptUsers(parseInt(e.target.value, 10) || 0)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -2817,7 +2817,7 @@ function SettingsContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer"
+                  className="px-4 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer"
                 >
                   Save Department
                 </button>
@@ -2835,7 +2835,7 @@ function SettingsContent() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <span className="w-3.5 h-3.5 rounded-xs bg-[#059669]" />
+                <span className="w-3.5 h-3.5 rounded-xs bg-emerald-600" />
                 <span>Edit Department: {editingDept.name}</span>
               </h3>
               <button
@@ -2855,7 +2855,7 @@ function SettingsContent() {
                   required
                   value={editingDept.name}
                   onChange={(e) => setEditingDept({ ...editingDept, name: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -2865,7 +2865,7 @@ function SettingsContent() {
                   type="text"
                   value={editingDept.description}
                   onChange={(e) => setEditingDept({ ...editingDept, description: e.target.value })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -2876,7 +2876,7 @@ function SettingsContent() {
                   min="0"
                   value={editingDept.userCount}
                   onChange={(e) => setEditingDept({ ...editingDept, userCount: parseInt(e.target.value, 10) || 0 })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -2890,7 +2890,7 @@ function SettingsContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer"
+                  className="px-4 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer"
                 >
                   Save Changes
                 </button>
@@ -2908,7 +2908,7 @@ function SettingsContent() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-[#059669]" />
+                <Building2 className="w-5 h-5 text-emerald-600" />
                 <span>Register Manufacturing Plant Unit</span>
               </h3>
               <button
@@ -2930,7 +2930,7 @@ function SettingsContent() {
                     value={newUnitCode}
                     onChange={(e) => setNewUnitCode(e.target.value)}
                     placeholder="e.g. UNIT-3"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono uppercase font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono uppercase font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
                 <div>
@@ -2938,7 +2938,7 @@ function SettingsContent() {
                   <select
                     value={newUnitStatus}
                     onChange={(e) => setNewUnitStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
                     <option value="ACTIVE">ACTIVE (Operational)</option>
                     <option value="EXPANSION">EXPANSION (Setup Phase)</option>
@@ -2956,7 +2956,7 @@ function SettingsContent() {
                   value={newUnitName}
                   onChange={(e) => setNewUnitName(e.target.value)}
                   placeholder="e.g. Plant Unit 3 — Avinashi Campus"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -2967,7 +2967,7 @@ function SettingsContent() {
                   value={newUnitCampus}
                   onChange={(e) => setNewUnitCampus(e.target.value)}
                   placeholder="e.g. SIPCOT Phase 2, Perundurai Road"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -2980,7 +2980,7 @@ function SettingsContent() {
                     value={newUnitMachines}
                     onChange={(e) => setNewUnitMachines(parseInt(e.target.value, 10) || 0)}
                     placeholder="e.g. 150"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
                 <div>
@@ -2991,7 +2991,7 @@ function SettingsContent() {
                     value={newUnitLines}
                     onChange={(e) => setNewUnitLines(parseInt(e.target.value, 10) || 0)}
                     placeholder="e.g. 6"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
@@ -3004,7 +3004,7 @@ function SettingsContent() {
                     value={newUnitHead}
                     onChange={(e) => setNewUnitHead(e.target.value)}
                     placeholder="e.g. S. Murugesan (Sr. Engr)"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
                 <div>
@@ -3014,7 +3014,7 @@ function SettingsContent() {
                     value={newUnitPhone}
                     onChange={(e) => setNewUnitPhone(e.target.value)}
                     placeholder="+91 9842X XXXXX"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
@@ -3026,7 +3026,7 @@ function SettingsContent() {
                   value={newUnitDesc}
                   onChange={(e) => setNewUnitDesc(e.target.value)}
                   placeholder="Key operations or garment categories handled at this facility..."
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -3040,7 +3040,7 @@ function SettingsContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer"
+                  className="px-4 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer"
                 >
                   Save Factory Unit
                 </button>
@@ -3058,7 +3058,7 @@ function SettingsContent() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <Building2 className="w-5 h-5 text-[#059669]" />
+                <Building2 className="w-5 h-5 text-emerald-600" />
                 <span>Edit Plant Unit: {editingUnit.code}</span>
               </h3>
               <button
@@ -3086,7 +3086,7 @@ function SettingsContent() {
                   <select
                     value={editUnitStatus}
                     onChange={(e) => setEditUnitStatus(e.target.value as any)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
                     <option value="ACTIVE">ACTIVE (Operational)</option>
                     <option value="EXPANSION">EXPANSION (Setup Phase)</option>
@@ -3103,7 +3103,7 @@ function SettingsContent() {
                   required
                   value={editUnitName}
                   onChange={(e) => setEditUnitName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -3113,7 +3113,7 @@ function SettingsContent() {
                   type="text"
                   value={editUnitCampus}
                   onChange={(e) => setEditUnitCampus(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -3125,7 +3125,7 @@ function SettingsContent() {
                     min="0"
                     value={editUnitMachines}
                     onChange={(e) => setEditUnitMachines(parseInt(e.target.value, 10) || 0)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
                 <div>
@@ -3135,7 +3135,7 @@ function SettingsContent() {
                     min="0"
                     value={editUnitLines}
                     onChange={(e) => setEditUnitLines(parseInt(e.target.value, 10) || 0)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
@@ -3147,7 +3147,7 @@ function SettingsContent() {
                     type="text"
                     value={editUnitHead}
                     onChange={(e) => setEditUnitHead(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
                 <div>
@@ -3156,7 +3156,7 @@ function SettingsContent() {
                     type="text"
                     value={editUnitPhone}
                     onChange={(e) => setEditUnitPhone(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
@@ -3167,7 +3167,7 @@ function SettingsContent() {
                   rows={2}
                   value={editUnitDesc}
                   onChange={(e) => setEditUnitDesc(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -3181,7 +3181,7 @@ function SettingsContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer"
+                  className="px-4 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer"
                 >
                   Save Changes
                 </button>
@@ -3199,7 +3199,7 @@ function SettingsContent() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <Layers className="w-5 h-5 text-[#059669]" />
+                <Layers className="w-5 h-5 text-emerald-600" />
                 <span>Add Zone to {zoneModalUnit.code}</span>
               </h3>
               <button
@@ -3224,7 +3224,7 @@ function SettingsContent() {
                   value={newZoneName}
                   onChange={(e) => setNewZoneName(e.target.value)}
                   placeholder="e.g. SAMPLING BAY or PEACOCK 5"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   autoFocus
                 />
               </div>
@@ -3239,7 +3239,7 @@ function SettingsContent() {
                   value={newZoneLines}
                   onChange={(e) => setNewZoneLines(parseInt(e.target.value, 10) || 1)}
                   placeholder="e.g. 8"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
                 <span className="text-[10px] text-slate-400 mt-1 block">
                   Generates Line 01 through Line {String(newZoneLines).padStart(2, '0')} + Buffer Workshop automatically.
@@ -3253,7 +3253,7 @@ function SettingsContent() {
                   value={newZoneDesc}
                   onChange={(e) => setNewZoneDesc(e.target.value)}
                   placeholder="e.g. Dedicated sampling & pre-production line"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -3267,7 +3267,7 @@ function SettingsContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
+                  className="px-4 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Save Zone</span>
@@ -3286,7 +3286,7 @@ function SettingsContent() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <Pencil className="w-5 h-5 text-[#059669]" />
+                <Pencil className="w-5 h-5 text-emerald-600" />
                 <span>Edit Zone: {editingZone.zone.name}</span>
               </h3>
               <button
@@ -3311,7 +3311,7 @@ function SettingsContent() {
                   value={editZoneName}
                   onChange={(e) => setEditZoneName(e.target.value)}
                   placeholder="e.g. SAMPLING BAY or PEACOCK"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   autoFocus
                 />
               </div>
@@ -3326,7 +3326,7 @@ function SettingsContent() {
                   value={editZoneLines}
                   onChange={(e) => setEditZoneLines(parseInt(e.target.value, 10) || 1)}
                   placeholder="e.g. 8"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-mono focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
                 <span className="text-[10px] text-slate-400 mt-1 block">
                   Generates Line 01 through Line {String(editZoneLines).padStart(2, '0')} + Buffer Workshop automatically.
@@ -3340,7 +3340,7 @@ function SettingsContent() {
                   value={editZoneDesc}
                   onChange={(e) => setEditZoneDesc(e.target.value)}
                   placeholder="e.g. Dedicated sampling & pre-production line"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -3354,7 +3354,7 @@ function SettingsContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
+                  className="px-4 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer flex items-center gap-1.5"
                 >
                   <Check className="w-3.5 h-3.5" />
                   <span>Save Changes</span>
@@ -3374,7 +3374,7 @@ function SettingsContent() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-[#059669]" />
+                <UserPlus className="w-5 h-5 text-emerald-600" />
                 <span>Provision New User Account</span>
               </h3>
               <button
@@ -3396,7 +3396,7 @@ function SettingsContent() {
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder="e.g. Ramesh Kumar"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
                 <div>
@@ -3407,7 +3407,7 @@ function SettingsContent() {
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
                     placeholder="e.g. ramesh@textech.garments"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
@@ -3415,13 +3415,13 @@ function SettingsContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="new-user-username" className="block font-bold text-slate-700 mb-1">Username *</label>
-                  <input id="new-user-username" type="text" required maxLength={64} pattern="[a-zA-Z0-9._-]+" title="Use letters, numbers, dots, underscores, or hyphens." autoComplete="off" autoCapitalize="none" spellCheck={false} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="e.g. sri.admin" className="w-full px-3 py-2 mb-3 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none" />
+                  <input id="new-user-username" type="text" required maxLength={64} pattern="[a-zA-Z0-9._-]+" title="Use letters, numbers, dots, underscores, or hyphens." autoComplete="off" autoCapitalize="none" spellCheck={false} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="e.g. sri.admin" className="w-full px-3 py-2 mb-3 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none" />
                   <label className="block font-bold text-slate-700 mb-1">Role / Department *</label>
                   <select
                     required
                     value={newRole}
                     onChange={(e) => handleRoleChange(e.target.value as UserRole)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
                     <option value="CEO">CEO / Executive</option>
                     <option value="ADMIN">Administrator</option>
@@ -3438,7 +3438,7 @@ function SettingsContent() {
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Assigned Plant Unit {isMechanicRole(newRole, newDepartment, newTitle) ? <span className="text-[#059669] font-black">*</span> : null}
+                    Assigned Plant Unit {isMechanicRole(newRole, newDepartment, newTitle) ? <span className="text-emerald-600 font-black">*</span> : null}
                   </label>
                   <select
                     value={newUnit}
@@ -3448,7 +3448,7 @@ function SettingsContent() {
                       const avail = getAvailableZonesForUnit(uVal);
                       setNewZones((prev) => prev.filter((z) => avail.some((a) => (a.id || a.name) === z)));
                     }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
                     <option value="All Units">
                       {isMechanicRole(newRole, newDepartment, newTitle) ? '-- Select Plant Unit --' : 'All Factory Units'}
@@ -3470,7 +3470,7 @@ function SettingsContent() {
                 >
                   <div className="flex items-center justify-between">
                     <label className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-[#059669]" />
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Assigned Production Zones *</span>
                       <span className="text-[10px] text-emerald-700 font-normal">(Multi-select Checklist)</span>
                     </label>
@@ -3486,7 +3486,7 @@ function SettingsContent() {
                       disabled={!newUnit || newUnit === 'All Units'}
                       onClick={() => setIsNewZoneDropdownOpen((prev) => !prev)}
                       className={`w-full px-3 py-2 text-left bg-white border rounded-xl flex items-center justify-between transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isNewZoneDropdownOpen
-                          ? 'border-[#059669] ring-2 ring-[#059669]/20'
+                          ? 'border-emerald-600 ring-2 ring-emerald-600/20'
                           : 'border-slate-300 hover:border-slate-400'
                         }`}
                     >
@@ -3522,7 +3522,7 @@ function SettingsContent() {
                                 const avail = getAvailableZonesForUnit(newUnit);
                                 setNewZones(avail.map((z) => z.id || z.name));
                               }}
-                              className="text-[#059669] hover:underline font-bold cursor-pointer"
+                              className="text-emerald-600 hover:underline font-bold cursor-pointer"
                             >
                               Select All
                             </button>
@@ -3566,7 +3566,7 @@ function SettingsContent() {
                                       type="checkbox"
                                       checked={isChecked}
                                       onChange={() => { }} // handled by parent div click
-                                      className="w-4 h-4 text-[#059669] rounded border-slate-300 focus:ring-[#059669] cursor-pointer"
+                                      className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-600 cursor-pointer"
                                     />
                                     <span>{z.name}</span>
                                   </div>
@@ -3588,7 +3588,7 @@ function SettingsContent() {
                           <button
                             type="button"
                             onClick={() => setIsNewZoneDropdownOpen(false)}
-                            className="px-3 py-1 bg-[#059669] text-white rounded-lg font-bold hover:bg-[#047857] cursor-pointer shadow-2xs"
+                            className="px-3 py-1 bg-emerald-600 text-white rounded-lg font-bold hover:bg-emerald-700 cursor-pointer shadow-2xs"
                           >
                             Done
                           </button>
@@ -3642,7 +3642,7 @@ function SettingsContent() {
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Min 6 characters"
-                      className="w-full px-3 py-2 pr-10 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                      className="w-full px-3 py-2 pr-10 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                     />
                     <button
                       type="button"
@@ -3660,7 +3660,7 @@ function SettingsContent() {
                     value={newPhone}
                     onChange={(e) => setNewPhone(e.target.value)}
                     placeholder="+91 9842X XXXXX"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
               </div>
@@ -3676,7 +3676,7 @@ function SettingsContent() {
                 <button
                   type="submit"
                   disabled={isSubmittingNewUser}
-                  className="px-4 py-2 font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
                 >
                   {isSubmittingNewUser ? 'Creating...' : 'Provision User'}
                 </button>
@@ -3694,7 +3694,7 @@ function SettingsContent() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base text-slate-900 flex items-center gap-2">
-                <Pencil className="w-5 h-5 text-[#059669]" />
+                <Pencil className="w-5 h-5 text-emerald-600" />
                 <span>Edit User: {editingUser.name}</span>
               </h3>
               <button
@@ -3709,7 +3709,7 @@ function SettingsContent() {
             <form onSubmit={handleSaveEditUser} className="space-y-3.5 text-xs">
               <div>
                 <label htmlFor="edit-user-username" className="block font-bold text-slate-700 mb-1">Username *</label>
-                <input id="edit-user-username" type="text" required maxLength={64} pattern="[a-zA-Z0-9._-]+" title="Use letters, numbers, dots, underscores, or hyphens." autoComplete="off" autoCapitalize="none" spellCheck={false} value={editUsername} onChange={(e) => setEditUsername(e.target.value)} placeholder="e.g. sri.admin" className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none" />
+                <input id="edit-user-username" type="text" required maxLength={64} pattern="[a-zA-Z0-9._-]+" title="Use letters, numbers, dots, underscores, or hyphens." autoComplete="off" autoCapitalize="none" spellCheck={false} value={editUsername} onChange={(e) => setEditUsername(e.target.value)} placeholder="e.g. sri.admin" className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none" />
                 <p className="mt-1 text-slate-500">Use the updated username to log in after saving.</p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -3720,7 +3720,7 @@ function SettingsContent() {
                     required
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                   />
                 </div>
                 <div>
@@ -3741,7 +3741,7 @@ function SettingsContent() {
                         setEditUnit(factoryUnits[0].code);
                       }
                     }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
                     {departments.length > 0 ? (
                       departments.map((d) => (
@@ -3764,7 +3764,7 @@ function SettingsContent() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Assigned Plant Unit {isMechanicRole(editRole, editDepartment, editTitle) ? <span className="text-[#059669] font-black">*</span> : null}
+                    Assigned Plant Unit {isMechanicRole(editRole, editDepartment, editTitle) ? <span className="text-emerald-600 font-black">*</span> : null}
                   </label>
                   <select
                     value={editUnit}
@@ -3774,7 +3774,7 @@ function SettingsContent() {
                       const avail = getAvailableZonesForUnit(uVal);
                       setEditZones((prev) => prev.filter((z) => avail.some((a) => (a.id || a.name) === z)));
                     }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
                     <option value="All Units">
                       {isMechanicRole(editRole, editDepartment, editTitle) ? '-- Select Plant Unit --' : 'All Factory Units'}
@@ -3791,7 +3791,7 @@ function SettingsContent() {
                   <select
                     value={editStatus}
                     onChange={(e) => setEditStatus(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="INACTIVE">INACTIVE</option>
@@ -3807,7 +3807,7 @@ function SettingsContent() {
                 >
                   <div className="flex items-center justify-between">
                     <label className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-[#059669]" />
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600" />
                       <span>Assigned Production Zones *</span>
                       <span className="text-[10px] text-emerald-700 font-normal">(Multi-select Checklist)</span>
                     </label>
@@ -3823,7 +3823,7 @@ function SettingsContent() {
                       disabled={!editUnit || editUnit === 'All Units'}
                       onClick={() => setIsEditZoneDropdownOpen((prev) => !prev)}
                       className={`w-full px-3 py-2 text-left bg-white border rounded-xl flex items-center justify-between transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isEditZoneDropdownOpen
-                          ? 'border-[#059669] ring-2 ring-[#059669]/20'
+                          ? 'border-emerald-600 ring-2 ring-emerald-600/20'
                           : 'border-slate-300 hover:border-slate-400'
                         }`}
                     >
@@ -3859,7 +3859,7 @@ function SettingsContent() {
                                 const avail = getAvailableZonesForUnit(editUnit);
                                 setEditZones(avail.map((z) => z.id || z.name));
                               }}
-                              className="text-[#059669] hover:underline font-bold cursor-pointer"
+                              className="text-emerald-600 hover:underline font-bold cursor-pointer"
                             >
                               Select All
                             </button>
@@ -3903,7 +3903,7 @@ function SettingsContent() {
                                       type="checkbox"
                                       checked={isChecked}
                                       onChange={() => { }}
-                                      className="w-4 h-4 text-[#059669] rounded border-slate-300 focus:ring-[#059669] cursor-pointer"
+                                      className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-600 cursor-pointer"
                                     />
                                     <span>{z.name}</span>
                                   </div>
@@ -3925,7 +3925,7 @@ function SettingsContent() {
                           <button
                             type="button"
                             onClick={() => setIsEditZoneDropdownOpen(false)}
-                            className="px-3 py-1 bg-[#059669] text-white rounded-lg font-bold hover:bg-[#047857] cursor-pointer shadow-2xs"
+                            className="px-3 py-1 bg-emerald-600 text-white rounded-lg font-bold hover:bg-emerald-700 cursor-pointer shadow-2xs"
                           >
                             Done
                           </button>
@@ -3976,7 +3976,7 @@ function SettingsContent() {
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
                   placeholder="Min 6 characters"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
                 />
               </div>
 
@@ -3991,7 +3991,7 @@ function SettingsContent() {
                 <button
                   type="submit"
                   disabled={isUpdatingUser}
-                  className="px-4 py-2 font-bold text-white bg-[#059669] hover:bg-[#047857] rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition cursor-pointer disabled:opacity-50"
                 >
                   {isUpdatingUser ? 'Saving...' : 'Save Changes'}
                 </button>
@@ -4034,7 +4034,7 @@ function SettingsContent() {
                   value={modalNewPassword}
                   onChange={(e) => setModalNewPassword(e.target.value)}
                   placeholder="Min 6 characters"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-[#059669] outline-none"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   autoFocus
                 />
               </div>
@@ -4067,7 +4067,7 @@ function SettingsContent() {
         <button
           type="button"
           onClick={() => showToast('Helpdesk & WhatsApp line active for Plant Maintenance Team', 'info')}
-          className="w-12 h-12 rounded-full bg-[#16a34a] hover:bg-[#15803d] text-white shadow-lg flex items-center justify-center cursor-pointer transition-transform hover:scale-105 active:scale-95"
+          className="w-12 h-12 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg flex items-center justify-center cursor-pointer transition-transform hover:scale-105 active:scale-95"
           title="Need Help? Chat with Operations Desk"
         >
           <MessageCircle className="w-6 h-6 fill-white" />

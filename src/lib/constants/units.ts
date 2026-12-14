@@ -317,7 +317,12 @@ export function getUnitBadgeInfo(unit?: string | null): { label: string; color: 
 export function isUserAdmin(role?: string | null): boolean {
   if (!role) return false;
   const upper = typeof role === 'string' ? role.toUpperCase() : '';
-  return upper === 'ADMIN' || upper === 'CEO';
+  return (
+    upper === 'ADMIN' ||
+    upper === 'CEO' ||
+    upper === 'ASSET_MANAGER' ||
+    upper === 'HEAD_MECHANIC_MANAGER'
+  );
 }
 
 /**

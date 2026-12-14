@@ -117,9 +117,9 @@ const FACTORY_DEPARTMENTS: DepartmentDefinition[] = [
     shortDesc: 'Multi-head computerized embroidery machines, heat press & rotary printing',
     head: 'M. Senthil (Embroidery Head)',
     icon: Palette,
-    color: 'text-purple-600 bg-purple-50 border-purple-200/80',
-    badgeBg: 'bg-purple-50 text-purple-700 border-purple-200',
-    accentBorder: 'border-l-purple-500',
+    color: 'text-amber-600 bg-amber-50 border-amber-200/80',
+    badgeBg: 'bg-amber-50 text-amber-700 border-amber-200',
+    accentBorder: 'border-l-amber-500',
   },
   {
     id: 'Quality & Packing',
@@ -137,9 +137,9 @@ const FACTORY_DEPARTMENTS: DepartmentDefinition[] = [
     shortDesc: 'Fabric roll cantilever racks, electric hydraulic pallet trucks & weight platforms',
     head: 'A. Manoharan (Store Manager)',
     icon: Boxes,
-    color: 'text-blue-600 bg-blue-50 border-blue-200/80',
-    badgeBg: 'bg-blue-50 text-blue-700 border-blue-200',
-    accentBorder: 'border-l-blue-500',
+    color: 'text-indigo-600 bg-indigo-50 border-indigo-200/80',
+    badgeBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    accentBorder: 'border-l-indigo-500',
   },
   {
     id: 'Central Utilities & Plant',
@@ -157,9 +157,9 @@ const FACTORY_DEPARTMENTS: DepartmentDefinition[] = [
     shortDesc: 'Heavy toolroom lathes, mechanic workbenches, parts storage & buffer standby',
     head: 'Ramesh Kumar (Senior Mechanic)',
     icon: Wrench,
-    color: 'text-cyan-600 bg-cyan-50 border-cyan-200/80',
-    badgeBg: 'bg-cyan-50 text-cyan-700 border-cyan-200',
-    accentBorder: 'border-l-cyan-500',
+    color: 'text-indigo-600 bg-indigo-50 border-indigo-200/80',
+    badgeBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    accentBorder: 'border-l-indigo-500',
   },
   {
     id: 'Scrap Bay',
@@ -203,9 +203,9 @@ function getCategoryMeta(category?: AssetCategory, asset?: Machine) {
           label: 'Ergonomic Chair',
           plural: 'Chairs & Seating',
           icon: Armchair,
-          color: 'text-teal-700 bg-teal-50/80 border-teal-200/60',
-          badge: 'bg-teal-50 text-teal-800 border-teal-200',
-          dot: 'bg-teal-500',
+          color: 'text-emerald-700 bg-emerald-50/80 border-emerald-200/60',
+          badge: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+          dot: 'bg-emerald-500',
         };
       }
       return {
@@ -240,9 +240,9 @@ function getCategoryMeta(category?: AssetCategory, asset?: Machine) {
         label: 'Fan / Vent',
         plural: 'Fans & Ventilation',
         icon: Fan,
-        color: 'text-cyan-700 bg-cyan-50/80 border-cyan-200/60',
-        badge: 'bg-cyan-50 text-cyan-800 border-cyan-200',
-        dot: 'bg-cyan-500',
+        color: 'text-indigo-700 bg-indigo-50/80 border-indigo-200/60',
+        badge: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+        dot: 'bg-indigo-500',
       };
     case 'UTILITY': {
       const isLight =
@@ -268,18 +268,18 @@ function getCategoryMeta(category?: AssetCategory, asset?: Machine) {
           label: 'Ventilation Fan (Utility)',
           plural: 'Utilities, Light & Vent',
           icon: Fan,
-          color: 'text-cyan-700 bg-cyan-50/80 border-cyan-200/60',
-          badge: 'bg-cyan-50 text-cyan-800 border-cyan-200',
-          dot: 'bg-cyan-500',
+          color: 'text-indigo-700 bg-indigo-50/80 border-indigo-200/60',
+          badge: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+          dot: 'bg-indigo-500',
         };
       }
       return {
         label: 'Plant Utility',
         plural: 'Utilities, Light & Vent',
         icon: Flame,
-        color: 'text-purple-700 bg-purple-50/80 border-purple-200/60',
-        badge: 'bg-purple-50 text-purple-800 border-purple-200',
-        dot: 'bg-purple-500',
+        color: 'text-amber-700 bg-amber-50/80 border-amber-200/60',
+        badge: 'bg-amber-50 text-amber-800 border-amber-200',
+        dot: 'bg-amber-500',
       };
     }
     case 'MACHINE':
@@ -1011,13 +1011,13 @@ export default function FloorTrackerPage() {
             onClick={() => toggleInlineCategory('UTILITY')}
             className={`p-4 sm:p-5 rounded-2xl border text-left transition cursor-pointer flex flex-col justify-between min-h-[125px] ${
               inlineCategoryView === 'UTILITY'
-                ? 'bg-purple-50 border-purple-500 ring-2 ring-purple-500/20 shadow-sm'
-                : 'bg-white border-slate-200/90 hover:border-purple-300 shadow-xs hover:shadow-sm'
+                ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-500/20 shadow-sm'
+                : 'bg-white border-slate-200/90 hover:border-amber-300 shadow-xs hover:shadow-sm'
             }`}
           >
             <div className="flex items-center justify-between">
               <span className="text-xs sm:text-sm font-bold text-slate-800">Utilities & Plant</span>
-              <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-200/60 shadow-2xs">
+              <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-200/60 shadow-2xs">
                 <Flame className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
               </div>
             </div>
@@ -1025,7 +1025,7 @@ export default function FloorTrackerPage() {
               <span className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-slate-900">
                 {categoryCounts.UTILITY || 0}
               </span>
-              <span className="text-[11px] font-bold text-purple-600">
+              <span className="text-[11px] font-bold text-amber-600">
                 {inlineCategoryView === 'UTILITY' ? 'Active Table ✕' : 'Click to View'}
               </span>
             </div>
@@ -1100,7 +1100,7 @@ export default function FloorTrackerPage() {
                     <tr
                       key={asset.id}
                       onClick={() => setSelectedInlineAsset(isSelected ? null : asset)}
-                      className={`hover:bg-blue-50/60 even:bg-slate-50/40 cursor-pointer transition ${
+                      className={`hover:bg-indigo-50/60 even:bg-slate-50/40 cursor-pointer transition ${
                         isSelected ? 'bg-indigo-50/80 ring-1 ring-indigo-300' : ''
                       }`}
                     >
@@ -1664,14 +1664,14 @@ export default function FloorTrackerPage() {
                         ws.chair
                           ? ws.chair.status === 'BREAKDOWN'
                             ? 'bg-rose-50 border-rose-300 cursor-pointer'
-                            : 'bg-teal-50/40 border-teal-200/70 hover:bg-teal-50 cursor-pointer'
+                            : 'bg-emerald-50/40 border-emerald-200/70 hover:bg-emerald-50 cursor-pointer'
                           : 'bg-slate-50 border-dashed border-slate-200 opacity-60'
                       }`}
                       title={ws.chair ? 'Click to inspect Chair details & specifications' : undefined}
                     >
-                      <div className="flex items-center justify-between text-[10px] font-bold text-teal-800">
+                      <div className="flex items-center justify-between text-[10px] font-bold text-emerald-800">
                         <span className="flex items-center gap-1">
-                          <Armchair className="w-3 h-3 text-teal-600" />
+                          <Armchair className="w-3 h-3 text-emerald-600" />
                           <span>Seating</span>
                         </span>
                         <span className="font-mono text-[9px]">{ws.chair?.id || 'EMPTY'}</span>
@@ -1710,15 +1710,15 @@ export default function FloorTrackerPage() {
                   {ws.fan && (
                     <div
                       onClick={() => handleOpenAssetModal(ws.fan!)}
-                      className="bg-cyan-50/50 hover:bg-cyan-100/60 border border-cyan-200/70 p-2 rounded-xl text-xs flex items-center justify-between cursor-pointer transition"
+                      className="bg-indigo-50/50 hover:bg-indigo-100/60 border border-indigo-200/70 p-2 rounded-xl text-xs flex items-center justify-between cursor-pointer transition"
                       title="Click to inspect Fan details & specifications"
                     >
                       <div className="flex items-center gap-2 truncate">
-                        <Fan className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
-                        <span className="font-bold text-cyan-900 text-[11px]">{ws.fan.id}</span>
-                        <span className="text-[10px] text-cyan-700 truncate">{ws.fan.specs}</span>
+                        <Fan className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <span className="font-bold text-indigo-900 text-[11px]">{ws.fan.id}</span>
+                        <span className="text-[10px] text-indigo-700 truncate">{ws.fan.specs}</span>
                       </div>
-                      <span className="text-[10px] font-semibold text-cyan-800 shrink-0">Vent</span>
+                      <span className="text-[10px] font-semibold text-indigo-800 shrink-0">Vent</span>
                     </div>
                   )}
                 </div>
@@ -1746,16 +1746,16 @@ export default function FloorTrackerPage() {
 
       {/* Add New Factory Asset Modal */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg overflow-hidden animate-in fade-in zoom-in duration-150">
-            <div className="bg-slate-950 p-5 text-white flex items-center justify-between border-b border-slate-800">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] overflow-y-auto pb-safe animate-in fade-in zoom-in duration-150">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 p-5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600/30 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
                   <Building2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-sm tracking-tight">Register Factory Asset</h3>
-                  <p className="text-[11px] text-slate-400">
+                  <h3 className="font-bold text-sm tracking-tight text-slate-900">Register Factory Asset</h3>
+                  <p className="text-[11px] text-slate-500">
                     Add physical assets to any factory department or plant section
                   </p>
                 </div>
@@ -1763,7 +1763,7 @@ export default function FloorTrackerPage() {
               <button
                 type="button"
                 onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-white transition cursor-pointer p-1"
+                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition cursor-pointer p-1.5"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1806,8 +1806,8 @@ export default function FloorTrackerPage() {
 
               {/* Utility Sub-Category Selector */}
               {newCategory === 'UTILITY' && (
-                <div className="bg-purple-50/60 p-3 rounded-2xl border border-purple-200 space-y-2">
-                  <label className="block text-[11px] font-bold text-purple-900 uppercase tracking-wider">
+                <div className="bg-amber-50/60 p-3 rounded-2xl border border-amber-200 space-y-2">
+                  <label className="block text-[11px] font-bold text-amber-900 uppercase tracking-wider">
                     Utility Equipment Type *
                   </label>
                   <div className="grid grid-cols-3 gap-1.5 text-xs font-semibold">
@@ -1825,8 +1825,8 @@ export default function FloorTrackerPage() {
                           onClick={() => handleUtilitySubtypeChangeInForm(sub.id as any)}
                           className={`p-2 rounded-xl border transition flex items-center gap-1.5 justify-center cursor-pointer ${
                             isSelected
-                              ? 'bg-purple-600 text-white border-purple-600 font-bold shadow-xs'
-                              : 'bg-white text-slate-700 border-purple-200 hover:bg-purple-100/50'
+                              ? 'bg-amber-600 text-white border-amber-600 font-bold shadow-xs'
+                              : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100/50'
                           }`}
                         >
                           <SubIcon className="w-3.5 h-3.5" />

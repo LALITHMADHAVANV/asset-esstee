@@ -179,27 +179,6 @@ export interface QuotationApprovalRequest {
   reviewNote?: string;
 }
 
-export interface AssetLogEntry {
-  id: string;
-  machineId: string;
-  machineName?: string;
-  machineType?: string;
-  brand?: string;
-  model?: string;
-  zone: string; // Zone 1 to Zone 8
-  line: string; // Line 01 to Line 08
-  stationNo?: string;
-  unit?: string;
-  machineUnit?: string;
-  previousStatus: MachineStatus;
-  newStatus: MachineStatus;
-  action: 'IDLE_TO_ACTIVE' | 'ACTIVE_TO_IDLE' | 'STATUS_CHANGE' | 'ZONE_LINE_CHANGE';
-  changedBy: string;
-  changedAt: string; // ISO timestamp
-  notes?: string;
-  shift?: string;
-}
-
 export type PartCategory =
   | 'Needles'
   | 'Hooks & Loopers'
@@ -313,8 +292,10 @@ export interface PPMSchedule {
 export type UserRole =
   | 'CEO'
   | 'ADMIN'
+  | 'HEAD_MECHANIC_MANAGER'
   | 'SENIOR_MECHANIC'
   | 'MECHANIC'
+  | 'SERVICE_MECHANIC'
   | 'SENIOR_ELECTRICIAN'
   | 'ELECTRICIAN'
   | 'STORE_PERSON'
@@ -337,6 +318,8 @@ export interface UserProfile {
   companySlug?: string; // Tenant slug (e.g. 'esstee')
   status?: 'ACTIVE' | 'INACTIVE';
   defaultPassword?: string;
+  departmentNavigation?: Record<string, boolean>;
+  userNavigation?: Record<string, boolean>;
   createdAt?: string;
   updatedAt?: string;
 }

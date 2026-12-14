@@ -91,7 +91,7 @@ export function buildTelegramMessage(payload: TelegramAlertPayload): string {
 
   if (payload.category === 'TEST') {
     return (
-      `🔔 <b>TexTech CMMS • Telegram Notification Active</b>\n` +
+      `🔔 <b>GEAR TRACK CMMS • Telegram Notification Active</b>\n` +
       `━━━━━━━━━━━━━━━━━━━━━━━━━━\n` +
       `🏢 <b>Unit:</b> ${escapeHtml(payload.unit || 'UNIT - 1')}\n` +
       `✅ <b>Status:</b> Bot successfully connected and verified\n` +

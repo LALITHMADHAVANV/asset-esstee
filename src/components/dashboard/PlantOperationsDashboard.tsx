@@ -46,9 +46,10 @@ import {
 } from 'lucide-react';
 import type { Machine, RepairTicket, PPMSchedule, SparePart, PartRequisition } from '@/types/cmms';
 import { WidgetDrilldownDrawer, DrillDownType, DrillDownMeta } from './WidgetDrilldownDrawer';
-import { LineAvailabilityWidget } from './LineAvailabilityWidget';
 import { MaintenanceMilestonesAndTasks } from './MaintenanceMilestonesAndTasks';
 import { SupervisorFloorWorkspace } from './SupervisorFloorWorkspace';
+import { MaintenanceReminderCenter } from './MaintenanceReminderCenter';
+import { AssetHistoryModal } from '@/components/scan/AssetHistoryModal';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { completePPMTask } from '@/lib/services/cmmsService';
@@ -143,6 +144,7 @@ export function PlantOperationsDashboard({
   const { showToast } = useToast();
   const companySlug = textValue((user?.companySlug || 'esstee')).toLowerCase();
   const [isLogBreakdownModalOpen, setIsLogBreakdownModalOpen] = useState(false);
+  const [selectedMachineForHistory, setSelectedMachineForHistory] = useState<Machine | null>(null);
 
   const handleQuickCompletePPM = async (ppmId: string, machineId: string) => {
     try {
@@ -289,12 +291,12 @@ export function PlantOperationsDashboard({
   // ─── Workflow pipeline stages ──────────────────────────────────────────
   const workflowStages: WorkflowStage[] = useMemo(() => [
     { key: 'logged', label: 'Ticket Logged', icon: <FileText className="w-3.5 h-3.5" />, count: metrics.pendingTickets, color: 'text-slate-700', bgColor: 'bg-slate-50', borderColor: 'border-slate-200' },
-    { key: 'assigned', label: 'Assigned', icon: <Users className="w-3.5 h-3.5" />, count: metrics.assignedTickets, color: 'text-blue-700', bgColor: 'bg-blue-50', borderColor: 'border-blue-200' },
+    { key: 'assigned', label: 'Assigned', icon: <Users className="w-3.5 h-3.5" />, count: metrics.assignedTickets, color: 'text-indigo-700', bgColor: 'bg-indigo-50', borderColor: 'border-indigo-200' },
     { key: 'in_progress', label: 'Repair In Progress', icon: <Wrench className="w-3.5 h-3.5" />, count: metrics.inProgressTickets, color: 'text-amber-700', bgColor: 'bg-amber-50', borderColor: 'border-amber-200' },
     { key: 'ppm_due', label: 'PPM Due', icon: <Calendar className="w-3.5 h-3.5" />, count: metrics.ppmDueSoon + metrics.ppmPending, color: 'text-indigo-700', bgColor: 'bg-indigo-50', borderColor: 'border-indigo-200' },
     { key: 'ppm_overdue', label: 'PPM Overdue', icon: <AlertTriangle className="w-3.5 h-3.5" />, count: metrics.ppmOverdue, color: 'text-rose-700', bgColor: 'bg-rose-50', borderColor: 'border-rose-200' },
-    { key: 'awaiting_parts', label: 'Awaiting Spares', icon: <Package className="w-3.5 h-3.5" />, count: metrics.pendingReqs, color: 'text-purple-700', bgColor: 'bg-purple-50', borderColor: 'border-purple-200' },
-    { key: 'qa_signoff', label: 'QC Verification', icon: <CheckCircle2 className="w-3.5 h-3.5" />, count: repairs.filter((r) => r.status === 'COMPLETED' && textValue(r.actionTaken)?.toLowerCase().includes('qc')).length, color: 'text-teal-700', bgColor: 'bg-teal-50', borderColor: 'border-teal-200' },
+    { key: 'awaiting_parts', label: 'Awaiting Spares', icon: <Package className="w-3.5 h-3.5" />, count: metrics.pendingReqs, color: 'text-amber-700', bgColor: 'bg-amber-50', borderColor: 'border-amber-200' },
+    { key: 'qa_signoff', label: 'QC Verification', icon: <CheckCircle2 className="w-3.5 h-3.5" />, count: repairs.filter((r) => r.status === 'COMPLETED' && textValue(r.actionTaken)?.toLowerCase().includes('qc')).length, color: 'text-emerald-700', bgColor: 'bg-emerald-50', borderColor: 'border-emerald-200' },
     { key: 'resolved', label: 'Resolved & Closed', icon: <Check className="w-3.5 h-3.5" />, count: metrics.completedTickets, color: 'text-emerald-700', bgColor: 'bg-emerald-50', borderColor: 'border-emerald-200' },
   ], [metrics]);
 
@@ -318,7 +320,7 @@ export function PlantOperationsDashboard({
         shortName: 'Machinery',
         cost: 0,
         count: 0,
-        color: '#6366f1', // Indigo
+        color: '#4f46e5', // Indigo
         bg: 'bg-indigo-500',
       },
       FURNITURE: {
@@ -336,8 +338,8 @@ export function PlantOperationsDashboard({
         shortName: 'Utilities',
         cost: 0,
         count: 0,
-        color: '#06b6d4', // Cyan
-        bg: 'bg-cyan-500',
+        color: '#059669', // Emerald
+        bg: 'bg-emerald-500',
       },
       VEHICLE: {
         key: 'VEHICLE',
@@ -345,8 +347,8 @@ export function PlantOperationsDashboard({
         shortName: 'Vehicles',
         cost: 0,
         count: 0,
-        color: '#a855f7', // Purple
-        bg: 'bg-purple-500',
+        color: '#64748b', // Slate
+        bg: 'bg-slate-500',
       },
     };
 
@@ -484,7 +486,7 @@ export function PlantOperationsDashboard({
         label: 'Sewing Machinery',
         count: sewingMachines.length,
         cost: sewingCost,
-        color: '#0d9488', // Teal
+        color: '#059669', // Emerald
         catKey: 'MACHINE',
       },
       {
@@ -492,7 +494,7 @@ export function PlantOperationsDashboard({
         label: 'Work Tables',
         count: tableMachines.length,
         cost: tableCost,
-        color: '#2563eb', // Blue
+        color: '#4f46e5', // Indigo
         catKey: 'FURNITURE',
       },
       {
@@ -500,7 +502,7 @@ export function PlantOperationsDashboard({
         label: 'Chairs & Seating',
         count: chairMachines.length,
         cost: chairCost,
-        color: '#7c3aed', // Purple
+        color: '#10b981', // Emerald light
         catKey: 'FURNITURE',
       },
       {
@@ -508,7 +510,7 @@ export function PlantOperationsDashboard({
         label: 'Plant Utilities',
         count: utilityMachines.length,
         cost: utilityCost,
-        color: '#d97706', // Amber
+        color: '#f59e0b', // Amber
         catKey: 'UTILITY',
       },
       {
@@ -516,7 +518,7 @@ export function PlantOperationsDashboard({
         label: 'Lighting & Fans',
         count: lightMachines.length,
         cost: lightCost,
-        color: '#dc2626', // Red
+        color: '#e11d48', // Rose
         catKey: 'UTILITY',
       },
       {
@@ -532,11 +534,11 @@ export function PlantOperationsDashboard({
 
   const liveLineData = useMemo(() => {
     const lines = [
-      { key: 'Line 01', label: 'Line 01', color: '#0d9488' },
-      { key: 'Line 02', label: 'Line 02', color: '#2563eb' },
-      { key: 'Line 03', label: 'Line 03', color: '#7c3aed' },
-      { key: 'Line 04', label: 'Line 04', color: '#dc2626' },
-      { key: 'Buffer Workshop', label: 'Buffer Bay', color: '#d97706' },
+      { key: 'Line 01', label: 'Line 01', color: '#059669' },
+      { key: 'Line 02', label: 'Line 02', color: '#4f46e5' },
+      { key: 'Line 03', label: 'Line 03', color: '#10b981' },
+      { key: 'Line 04', label: 'Line 04', color: '#e11d48' },
+      { key: 'Buffer Workshop', label: 'Buffer Bay', color: '#f59e0b' },
       { key: 'Cutting Department', label: 'Cutting Bay', color: '#64748b' },
     ];
 
@@ -599,7 +601,7 @@ export function PlantOperationsDashboard({
       return [
         { label: 'Looper / Needle Timing', pct: 0, color: 'bg-rose-500', fault: 'Looper' },
         { label: 'Motor / Electronic Drive', pct: 0, color: 'bg-amber-500', fault: 'Motor' },
-        { label: 'Pneumatic & Air Lines', pct: 0, color: 'bg-blue-500', fault: 'Pneumatic' },
+        { label: 'Pneumatic & Air Lines', pct: 0, color: 'bg-indigo-500', fault: 'Pneumatic' },
         { label: 'Operator Error / Jams', pct: 0, color: 'bg-slate-400', fault: 'Operator' },
       ];
     }
@@ -639,7 +641,7 @@ export function PlantOperationsDashboard({
     return [
       { label: 'Looper / Needle Timing', pct: Math.round((looperCount / sumIdentified) * 100), color: 'bg-rose-500', fault: 'Looper' },
       { label: 'Motor / Electronic Drive', pct: Math.round((motorCount / sumIdentified) * 100), color: 'bg-amber-500', fault: 'Motor' },
-      { label: 'Pneumatic & Air Lines', pct: Math.round((pneumaticCount / sumIdentified) * 100), color: 'bg-blue-500', fault: 'Pneumatic' },
+      { label: 'Pneumatic & Air Lines', pct: Math.round((pneumaticCount / sumIdentified) * 100), color: 'bg-indigo-500', fault: 'Pneumatic' },
       { label: 'Operator Error / Jams', pct: Math.round((operatorCount / sumIdentified) * 100), color: 'bg-slate-400', fault: 'Operator' },
     ];
   }, [repairs]);
@@ -669,12 +671,89 @@ export function PlantOperationsDashboard({
     });
   }, [activePieList, totalPieCount]);
 
+  // Sort machines prioritizing critical breakdowns first
+  const sortedMachines = useMemo(() => {
+    const priority: Record<string, number> = {
+      BREAKDOWN: 0,
+      UNDER_MAINTENANCE: 1,
+      IDLE: 2,
+      BUFFER: 3,
+      ACTIVE: 4,
+      SCRAP: 5,
+    };
+    return [...machines].sort(
+      (a, b) => (priority[a.status] ?? 9) - (priority[b.status] ?? 9)
+    );
+  }, [machines]);
+
+  // Live Activity Feed items from recent repairs & PPM executions
+  const recentActivityFeed = useMemo<ActivityItem[]>(() => {
+    const feed: Array<ActivityItem & { sortMs: number }> = [];
+
+    repairs.slice(0, 12).forEach((r) => {
+      const ts = r.resolvedAt || r.reportedAt;
+      const sortMs = ts ? new Date(ts).getTime() : 0;
+      const time = ts
+        ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : 'Recent';
+      if (r.status === 'COMPLETED') {
+        feed.push({
+          id: `act-rep-${r.id}`,
+          text: `${r.machineId} repaired by ${r.attendedBy || 'Technician'} (${r.faultCategory})`,
+          time,
+          iconBg: 'bg-emerald-50',
+          iconColor: 'text-emerald-600',
+          icon: 'check',
+          sortMs,
+        });
+      } else {
+        feed.push({
+          id: `act-rep-${r.id}`,
+          text: `${r.machineId} ${r.urgency === 'CRITICAL' ? 'critical' : 'floor'} call on ${r.line}`,
+          time,
+          iconBg: 'bg-rose-50',
+          iconColor: 'text-rose-600',
+          icon: 'alert',
+          sortMs,
+        });
+      }
+    });
+
+    ppmSchedules
+      .filter((p) => p.status === 'COMPLETED')
+      .slice(0, 5)
+      .forEach((p) => {
+        const ts = p.completedAt || p.lastServiced;
+        const sortMs = ts ? new Date(ts).getTime() : 0;
+        feed.push({
+          id: `act-ppm-${p.id}`,
+          text: `${p.machineId} PPM completed (${p.frequency})`,
+          time: ts ? new Date(ts).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : 'Done',
+          iconBg: 'bg-indigo-50',
+          iconColor: 'text-indigo-600',
+          icon: 'wrench',
+          sortMs,
+        });
+      });
+
+    return feed.sort((a, b) => b.sortMs - a.sortMs).slice(0, 6);
+  }, [repairs, ppmSchedules]);
+
   return (
     <div className="space-y-4 pb-12 animate-fade-in">
       {/* ================================================================= */}
-      {/* 1. TOP HEADER & FILTER BAR                                       */}
+      {/* 1. MAINTENANCE REMINDER BANNER & TOP HEADER                      */}
       {/* ================================================================= */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-transparent py-3">
+      <MaintenanceReminderCenter
+        machines={machines}
+        repairs={repairs}
+        ppmSchedules={ppmSchedules}
+        onRefresh={onRefresh}
+        isLoading={isLoading}
+        onQuickCompletePPM={handleQuickCompletePPM}
+      />
+
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-transparent">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
             <Gauge className="w-5 h-5" />
@@ -796,16 +875,16 @@ export function PlantOperationsDashboard({
         {/* Resolved Today / Total Resolved */}
         <div
           onClick={() => openDrillDown('completed_tasks', 'Completed Breakdown & Repair Work Orders', { filterDefault: 'repairs' })}
-          className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs hover:border-teal-400 hover:shadow-sm transition cursor-pointer group"
+          className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs hover:border-emerald-400 hover:shadow-sm transition cursor-pointer group"
           title="Click to view completed repair tasks in detailed pop up"
         >
           <div className="flex items-center justify-between text-slate-500 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider group-hover:text-teal-600 transition">Resolved</span>
-            <span className="p-1 rounded-lg bg-teal-50 text-teal-600 group-hover:scale-110 transition">
+            <span className="text-[11px] font-bold uppercase tracking-wider group-hover:text-emerald-600 transition">Resolved</span>
+            <span className="p-1 rounded-lg bg-emerald-50 text-emerald-600 group-hover:scale-110 transition">
               <Check className="w-3.5 h-3.5" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 font-mono">{metrics.completedTickets}</div>
+          <div className="text-2xl font-black text-slate-900 font-mono tabular-nums">{metrics.completedTickets}</div>
           <div className="text-[10px] text-slate-500 mt-1">
             {metrics.avgMTTR}m avg repair time
           </div>
@@ -819,11 +898,11 @@ export function PlantOperationsDashboard({
         >
           <div className="flex items-center justify-between text-slate-500 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider group-hover:text-indigo-600 transition">Total Assets</span>
-            <span className="p-1 rounded-lg bg-purple-50 text-purple-600 group-hover:scale-110 transition">
+            <span className="p-1 rounded-lg bg-indigo-50 text-indigo-600 group-hover:scale-110 transition">
               <Cpu className="w-3.5 h-3.5" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 font-mono">{metrics.totalAssets}</div>
+          <div className="text-2xl font-black text-slate-900 font-mono tabular-nums">{metrics.totalAssets}</div>
           <div className="text-[10px] text-slate-500 mt-1">
             {metrics.operationalPct}% operational
           </div>
@@ -831,11 +910,9 @@ export function PlantOperationsDashboard({
       </div>
 
       {/* ================================================================= */}
-      {/* 2.5 SENIOR SUPERVISOR ADD-ONS: LINE AVAILABILITY, WORK ORDERS & ROSTER */}
+      {/* 3. FLOOR OPERATIONS & AVAILABILITY WIDGETS                       */}
       {/* ================================================================= */}
       <div className="space-y-4">
-
-
         {/* Milestones & Task Dispatch Grid */}
         <MaintenanceMilestonesAndTasks
           repairs={repairs}
@@ -846,10 +923,10 @@ export function PlantOperationsDashboard({
           compact={true}
           hideAttendance={true}
           onOpenResolve={(t) => {
-            router.push(`/dashboard/calendar?action=dispatch&ticket=${t.id}`);
+            router.push(`/${companySlug}/dashboard/calendar?action=dispatch&ticket=${t.id}`);
           }}
           onCompletePPM={(ppmId, machineId) => handleQuickCompletePPM(ppmId, machineId)}
-          onOpenCalendarDate={(dStr) => router.push(`/dashboard/calendar?date=${dStr}`)}
+          onOpenCalendarDate={(dStr) => router.push(`/${companySlug}/dashboard/calendar?date=${dStr}`)}
         />
 
         {/* Floor Ticket Queue & Attendance/Shift Duty Roster */}
@@ -885,8 +962,8 @@ export function PlantOperationsDashboard({
             {[
               { label: 'Sewing Machinery', count: metrics.sewingTickets, total: repairs.length || 1, color: 'bg-indigo-500', catKey: 'MACHINE' },
               { label: 'Work Tables & Chairs', count: metrics.furnitureTickets, total: repairs.length || 1, color: 'bg-amber-500', catKey: 'FURNITURE' },
-              { label: 'Plant Utilities & Lights', count: metrics.utilityTickets, total: repairs.length || 1, color: 'bg-cyan-500', catKey: 'UTILITY' },
-              { label: 'Vehicles & Trolleys', count: metrics.vehicleTickets, total: repairs.length || 1, color: 'bg-purple-500', catKey: 'VEHICLE' },
+              { label: 'Plant Utilities & Lights', count: metrics.utilityTickets, total: repairs.length || 1, color: 'bg-emerald-500', catKey: 'UTILITY' },
+              { label: 'Vehicles & Trolleys', count: metrics.vehicleTickets, total: repairs.length || 1, color: 'bg-slate-500', catKey: 'VEHICLE' },
             ].map((item) => {
               const pct = Math.round((item.count / item.total) * 100);
               return (
@@ -972,7 +1049,7 @@ export function PlantOperationsDashboard({
                 return (
                   <g key={bar.day}>
                     <rect x={bar.x - 12} y={100 - (totalH > 0 ? totalH : 2)} width="24" height={totalH > 0 ? totalH : 2} rx="3" fill="#e2e8f0" />
-                    <rect x={bar.x - 12} y={100 - (fixedH > 0 ? fixedH : 2)} width="24" height={fixedH > 0 ? fixedH : 2} rx="3" fill="#6366f1" opacity="0.85" />
+                    <rect x={bar.x - 12} y={100 - (fixedH > 0 ? fixedH : 2)} width="24" height={fixedH > 0 ? fixedH : 2} rx="3" fill="#4f46e5" opacity="0.85" />
                     <text x={bar.x} y="114" textAnchor="middle" fontSize="9" fill="#64748b" fontWeight="500">{bar.day}</text>
                     <text x={bar.x} y={96 - totalH} textAnchor="middle" fontSize="8" fill="#1e293b" fontWeight="600">{bar.fixed}/{bar.total}</text>
                   </g>
@@ -1133,8 +1210,13 @@ export function PlantOperationsDashboard({
                 </tr>
               </thead>
               <tbody>
-                {machines.map((m, idx) => (
-                  <tr key={m.id} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
+                {sortedMachines.map((m, idx) => (
+                  <tr
+                    key={m.id}
+                    onClick={() => setSelectedMachineForHistory(m)}
+                    className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition cursor-pointer"
+                    title="Click to inspect full asset maintenance history"
+                  >
                     <td className="py-1.5 px-2.5 border-r border-b border-slate-200 text-center text-[10px] font-mono text-slate-400 bg-slate-50/50">{idx + 1}</td>
                     <td className="py-1.5 px-2.5 border-r border-b border-slate-200 font-mono font-bold text-slate-900">{m.id}</td>
                     <td className="py-1.5 px-2.5 border-r border-b border-slate-200 text-slate-700 font-medium truncate max-w-[180px]">{m.type}</td>
@@ -1156,7 +1238,11 @@ export function PlantOperationsDashboard({
                     </td>
                     <td className="py-1.5 px-2.5 border-b border-slate-200 text-right">
                       <button
-                        onClick={() => router.push(`/scan/${m.id}`)}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          router.push(`/scan/${m.id}`);
+                        }}
                         className="px-2 py-0.5 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 border border-indigo-200 rounded transition cursor-pointer"
                       >
                         Inspect
@@ -1209,7 +1295,7 @@ export function PlantOperationsDashboard({
                     cy="70"
                     r="46"
                     fill="none"
-                    stroke="#f8fafc"
+                    stroke="#f1f5f9"
                     strokeWidth="20"
                   />
 
@@ -1325,6 +1411,39 @@ export function PlantOperationsDashboard({
                 })}
               </div>
             </div>
+
+            {/* Live Activity Feed */}
+            <div className="mt-5 pt-4 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Live Activity Feed
+                </h4>
+                <span className="text-[10px] font-mono text-emerald-600 font-bold">Real-time</span>
+              </div>
+              {recentActivityFeed.length === 0 ? (
+                <p className="text-xs text-slate-400 py-2">No recent plant events logged.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {recentActivityFeed.map((act) => (
+                    <div key={act.id} className="flex items-center justify-between gap-2 text-[11px] py-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`w-5 h-5 rounded-md ${act.iconBg} ${act.iconColor} flex items-center justify-center shrink-0`}>
+                          {act.icon === 'check' ? (
+                            <Check className="w-3 h-3" />
+                          ) : act.icon === 'alert' ? (
+                            <AlertTriangle className="w-3 h-3" />
+                          ) : (
+                            <Wrench className="w-3 h-3" />
+                          )}
+                        </span>
+                        <span className="text-slate-700 truncate">{act.text}</span>
+                      </div>
+                      <span className="font-mono text-[10px] text-slate-400 shrink-0">{act.time}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1365,7 +1484,7 @@ export function PlantOperationsDashboard({
         >
           <div
             className="text-2xl font-black font-mono group-hover:scale-105 transition"
-            style={{ color: metrics.ppmComplianceRate >= 90 ? '#10b981' : metrics.ppmComplianceRate >= 70 ? '#f59e0b' : '#ef4444' }}
+            style={{ color: metrics.ppmComplianceRate >= 90 ? '#059669' : metrics.ppmComplianceRate >= 70 ? '#f59e0b' : '#e11d48' }}
           >
             {metrics.ppmComplianceRate}<span className="text-xs font-bold text-slate-400 ml-0.5">%</span>
           </div>
@@ -1380,7 +1499,7 @@ export function PlantOperationsDashboard({
         >
           <div
             className="text-2xl font-black font-mono group-hover:scale-105 transition"
-            style={{ color: metrics.operationalPct >= 90 ? '#10b981' : metrics.operationalPct >= 75 ? '#f59e0b' : '#ef4444' }}
+            style={{ color: metrics.operationalPct >= 90 ? '#059669' : metrics.operationalPct >= 75 ? '#f59e0b' : '#e11d48' }}
           >
             {metrics.operationalPct}<span className="text-xs font-bold text-slate-400 ml-0.5">%</span>
           </div>
@@ -1390,7 +1509,7 @@ export function PlantOperationsDashboard({
       </div>
 
       {/* ================================================================= */}
-      {/* 7. WIDGET DRILL-DOWN SIDEBAR (SLIDE-OVER RIGHT TO LEFT)           */}
+      {/* 7. WIDGET DRILL-DOWN SIDEBAR & ASSET HISTORY MODAL                */}
       {/* ================================================================= */}
       <WidgetDrilldownDrawer
         isOpen={drillDownState.isOpen}
@@ -1403,6 +1522,12 @@ export function PlantOperationsDashboard({
         ppmSchedules={ppmSchedules}
         parts={parts}
         requisitions={requisitions}
+      />
+
+      <AssetHistoryModal
+        machine={selectedMachineForHistory}
+        isOpen={Boolean(selectedMachineForHistory)}
+        onClose={() => setSelectedMachineForHistory(null)}
       />
     </div>
   );

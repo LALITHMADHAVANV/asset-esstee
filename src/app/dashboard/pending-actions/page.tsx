@@ -182,7 +182,7 @@ export default function PendingActionsPage() {
           id: `LIVE-PPM-${p.id}`,
           sourceType: 'PPM',
           tag: diffDays > 0 ? 'Overdue PPM' : 'Scheduled PPM',
-          tagColor: diffDays > 0 ? 'bg-rose-100 text-rose-800 border-rose-300' : 'bg-blue-100 text-blue-800 border-blue-300',
+          tagColor: diffDays > 0 ? 'bg-rose-100 text-rose-800 border-rose-300' : 'bg-indigo-100 text-indigo-800 border-indigo-300',
           machineId: p.machineId || 'EQ-UNKNOWN',
           machineName: machine?.typeName || machine?.name || 'Sewing Machine',
           line: machine?.currentLine || 'Line 02',
@@ -397,7 +397,7 @@ export default function PendingActionsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-800 p-6 md:p-8 font-sans">
+    <div className="space-y-5 pb-12">
       {/* ─── PROGRESS & SUMMARY CARD ─── */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-2xs mb-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
@@ -463,7 +463,7 @@ export default function PendingActionsPage() {
           onClick={() => setActiveTab('ALL')}
           className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 ${
             activeTab === 'ALL'
-              ? 'bg-[#00897b] text-white shadow-xs'
+              ? 'bg-emerald-600 text-white shadow-xs'
               : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
           }`}
         >
@@ -475,7 +475,7 @@ export default function PendingActionsPage() {
           onClick={() => setActiveTab('OVERDUE')}
           className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'OVERDUE'
-              ? 'bg-[#00897b] text-white shadow-xs'
+              ? 'bg-emerald-600 text-white shadow-xs'
               : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
           }`}
         >
@@ -492,7 +492,7 @@ export default function PendingActionsPage() {
           onClick={() => setActiveTab('CRITICAL')}
           className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'CRITICAL'
-              ? 'bg-[#00897b] text-white shadow-xs'
+              ? 'bg-emerald-600 text-white shadow-xs'
               : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
           }`}
         >
@@ -509,7 +509,7 @@ export default function PendingActionsPage() {
           onClick={() => setActiveTab('BREAKDOWN')}
           className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'BREAKDOWN'
-              ? 'bg-[#00897b] text-white shadow-xs'
+              ? 'bg-emerald-600 text-white shadow-xs'
               : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
           }`}
         >
@@ -526,13 +526,13 @@ export default function PendingActionsPage() {
           onClick={() => setActiveTab('REQUISITION')}
           className={`px-4 py-1.5 rounded-full text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 ${
             activeTab === 'REQUISITION'
-              ? 'bg-[#00897b] text-white shadow-xs'
+              ? 'bg-emerald-600 text-white shadow-xs'
               : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
           }`}
         >
           <span>Store Indents</span>
           <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
-            activeTab === 'REQUISITION' ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-800'
+            activeTab === 'REQUISITION' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800'
           }`}>
             {requisitionCount}
           </span>
@@ -682,7 +682,7 @@ export default function PendingActionsPage() {
                       <span className="font-extrabold text-slate-900 text-sm">
                         {item.taskTitle}
                       </span>
-                      <span className="bg-[#eff6ff] text-[#2563eb] font-semibold text-[11px] px-2.5 py-0.5 rounded-full border border-blue-200">
+                      <span className="bg-indigo-50 text-indigo-700 font-semibold text-[11px] px-2.5 py-0.5 rounded-full border border-indigo-200">
                         {item.statusBadge}
                       </span>
                     </div>
@@ -721,7 +721,7 @@ export default function PendingActionsPage() {
                     {/* Complete Button (Teal / Emerald) */}
                     <button
                       onClick={() => handleCompleteAction(item)}
-                      className="px-5 py-2 bg-[#00897b] hover:bg-[#00796b] text-white font-bold text-xs rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
+                      className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
                     >
                       Complete
                     </button>
@@ -772,8 +772,8 @@ export default function PendingActionsPage() {
                   paginatedActions.map((item, idx) => {
                     const globalIdx = (currentPage - 1) * pageSize + idx + 1;
                     return (
-                      <tr key={item.id} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition-colors group">
-                        <td className="py-2.5 px-3 font-mono font-semibold text-slate-500 bg-slate-50/80 group-hover:bg-blue-50/60 text-center border-r border-b border-slate-200 select-none align-top">
+                      <tr key={item.id} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition-colors group">
+                        <td className="py-2.5 px-3 font-mono font-semibold text-slate-500 bg-slate-50/80 group-hover:bg-emerald-50/50 text-center border-r border-b border-slate-200 select-none align-top">
                           {globalIdx}
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap align-top border-r border-b border-slate-200">
@@ -816,7 +816,7 @@ export default function PendingActionsPage() {
                           </span>
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap text-center align-top border-r border-b border-slate-200">
-                          <span className="bg-[#eff6ff] text-[#2563eb] font-semibold text-[10px] px-2 py-0.5 rounded-full border border-blue-200">
+                          <span className="bg-indigo-50 text-indigo-700 font-semibold text-[10px] px-2 py-0.5 rounded-full border border-indigo-200">
                             {item.statusBadge}
                           </span>
                         </td>
@@ -860,7 +860,7 @@ export default function PendingActionsPage() {
                           <button
                             type="button"
                             onClick={() => handleCompleteAction(item)}
-                            className="px-3 py-1 bg-[#00897b] hover:bg-[#00796b] text-white font-bold text-[11px] rounded-lg transition cursor-pointer shadow-2xs"
+                            className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-lg transition cursor-pointer shadow-2xs"
                           >
                             Complete
                           </button>
@@ -927,7 +927,7 @@ export default function PendingActionsPage() {
                     onClick={() => setCurrentPage(pageNum)}
                     className={`w-7 h-7 rounded-lg text-xs font-bold transition cursor-pointer ${
                       currentPage === pageNum
-                        ? 'bg-[#00897b] text-white shadow-2xs'
+                        ? 'bg-emerald-600 text-white shadow-2xs'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                     }`}
                   >
@@ -1008,7 +1008,7 @@ export default function PendingActionsPage() {
                 <button
                   type="button"
                   onClick={handleSubmitReschedule}
-                  className="px-5 py-2 bg-[#00897b] hover:bg-[#00796b] text-white text-xs font-bold rounded-xl transition shadow-2xs cursor-pointer"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition shadow-2xs cursor-pointer"
                 >
                   Submit Reschedule Request
                 </button>

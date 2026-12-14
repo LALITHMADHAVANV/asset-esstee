@@ -246,11 +246,11 @@ export function AssetHistoryModal({
             onClick={() => setActiveTab('LIFECYCLE')}
             className={`flex-1 min-w-[150px] py-3.5 text-center border-b-2 transition flex items-center justify-center gap-2 cursor-pointer ${
               activeTab === 'LIFECYCLE'
-                ? 'border-purple-600 text-purple-700 bg-white font-extrabold shadow-2xs'
+                ? 'border-indigo-600 text-indigo-700 bg-white font-extrabold shadow-2xs'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
-            <Layers className="w-4 h-4 text-purple-600" />
+            <Layers className="w-4 h-4 text-indigo-600" />
             <span>4. Specs &amp; Valuation</span>
           </button>
         </div>
@@ -611,7 +611,7 @@ export function AssetHistoryModal({
           </div>
           <button
             onClick={onClose}
-            className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
           >
             Close History
           </button>

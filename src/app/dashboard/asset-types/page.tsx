@@ -431,9 +431,9 @@ function AssetsPageContent() {
       id: 'APPLIANCES' as MainCategory, title: 'Appliances',
       subtitle: 'Laptops, TVs, Printers & Other Appliances', icon: Boxes,
       count: categoryCounts.APPLIANCES,
-      colorBadge: 'bg-violet-50 text-violet-700 border-violet-200',
-      activeRing: 'border-violet-600 bg-violet-50/50 ring-2 ring-violet-500/20 shadow-md',
-      tagColor: 'text-violet-600',
+      colorBadge: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      activeRing: 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-500/20 shadow-md',
+      tagColor: 'text-indigo-600',
     },
     {
       id: 'MACHINE' as MainCategory,
@@ -461,9 +461,9 @@ function AssetsPageContent() {
       subtitle: 'HVAC, Power, Lighting & Utilities',
       icon: Zap,
       count: categoryCounts.UTILITY,
-      colorBadge: 'bg-teal-50 text-teal-700 border-teal-200',
-      activeRing: 'border-teal-600 bg-teal-50/50 ring-2 ring-teal-500/20 shadow-md',
-      tagColor: 'text-teal-600',
+      colorBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      activeRing: 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-500/20 shadow-md',
+      tagColor: 'text-emerald-600',
     },
     {
       id: 'VEHICLE' as MainCategory,
@@ -490,11 +490,11 @@ function AssetsPageContent() {
             window.history.replaceState({}, '', '/dashboard/asset-types?tab=asset');
           }}
           className={`flex items-center gap-2 pb-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 border-b-2 ${activeMainTab === 'ASSET'
-              ? 'border-[#059669] text-[#065f46] font-bold'
+              ? 'border-emerald-600 text-emerald-700 font-bold'
               : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
         >
-          <Boxes className={`w-4 h-4 ${activeMainTab === 'ASSET' ? 'text-[#059669]' : 'text-slate-400'}`} />
+          <Boxes className={`w-4 h-4 ${activeMainTab === 'ASSET' ? 'text-emerald-600' : 'text-slate-400'}`} />
           <span>Asset</span>
         </button>
 
@@ -505,11 +505,11 @@ function AssetsPageContent() {
             window.history.replaceState({}, '', '/dashboard/asset-types?tab=allowance');
           }}
           className={`flex items-center gap-2 pb-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 border-b-2 ${activeMainTab === 'ALLOWANCE'
-              ? 'border-[#059669] text-[#065f46] font-bold'
+              ? 'border-emerald-600 text-emerald-700 font-bold'
               : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
         >
-          <IndianRupee className={`w-4 h-4 ${activeMainTab === 'ALLOWANCE' ? 'text-[#059669]' : 'text-slate-400'}`} />
+          <IndianRupee className={`w-4 h-4 ${activeMainTab === 'ALLOWANCE' ? 'text-emerald-600' : 'text-slate-400'}`} />
           <span>Allowance</span>
         </button>
 
@@ -520,11 +520,11 @@ function AssetsPageContent() {
             window.history.replaceState({}, '', '/dashboard/asset-types?tab=history');
           }}
           className={`flex items-center gap-2 pb-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0 border-b-2 ${activeMainTab === 'HISTORY'
-              ? 'border-[#059669] text-[#065f46] font-bold'
+              ? 'border-emerald-600 text-emerald-700 font-bold'
               : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
         >
-          <History className={`w-4 h-4 ${activeMainTab === 'HISTORY' ? 'text-[#059669]' : 'text-slate-400'}`} />
+          <History className={`w-4 h-4 ${activeMainTab === 'HISTORY' ? 'text-emerald-600' : 'text-slate-400'}`} />
           <span>History</span>
         </button>
       </div>
@@ -709,7 +709,7 @@ function AssetsPageContent() {
                   type="button"
                   onClick={() => setSelectedType('ALL')}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${selectedType === 'ALL'
-                      ? 'bg-slate-900 text-white shadow-xs'
+                      ? 'bg-emerald-600 text-white shadow-xs'
                       : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                     }`}
                 >
@@ -1000,7 +1000,7 @@ function AssetsPageContent() {
                                 {item.machineType}
                               </span>
                               {item.machineType === 'OVERLOCK' && (
-                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-black bg-purple-50 text-purple-700 border border-purple-200 uppercase tracking-wider">
+                                <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-black bg-amber-50 text-amber-700 border border-amber-200 uppercase tracking-wider">
                                   Overlock
                                 </span>
                               )}
@@ -1019,7 +1019,7 @@ function AssetsPageContent() {
                                 className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold border ${item.machineType === 'FLATLOCK'
                                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                                     : item.machineType === 'OVERLOCK'
-                                      ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
                                       : 'bg-slate-50 text-slate-700 border-slate-200'
                                   }`}
                               >

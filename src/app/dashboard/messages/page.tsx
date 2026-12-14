@@ -51,7 +51,6 @@ import {
   Machine,
   PartRequisition,
   AppNotification,
-  AssetLogEntry,
   UserRole,
 } from '@/types/cmms';
 import {
@@ -68,7 +67,6 @@ import {
   approveRequisition,
   rejectRequisition,
 } from '@/lib/services/cmmsService';
-import { subscribeAssetLogs } from '@/lib/services/assetLogService';
 import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
 import { normalizeRole } from '@/lib/constants/roles';
 
@@ -85,7 +83,6 @@ export type NotificationCategory =
   | 'ALL'
   | 'UNATTENDED_5M'
   | 'BREAKDOWN_WARNING'
-  | 'ASSET_ACTIONS'
   | 'PPM_OVERDUE'
   | 'LOW_STOCK'
   | 'APPROVALS';
@@ -101,7 +98,7 @@ export type RoleScope =
 
 export interface UnifiedNotificationItem {
   id: string;
-  category: 'UNATTENDED_5M' | 'BREAKDOWN_WARNING' | 'ASSET_ACTION' | 'PPM_OVERDUE' | 'LOW_STOCK' | 'APPROVAL' | 'GENERAL';
+  category: 'UNATTENDED_5M' | 'BREAKDOWN_WARNING' | 'PPM_OVERDUE' | 'LOW_STOCK' | 'APPROVAL' | 'GENERAL';
   severity: 'CRITICAL' | 'WARNING' | 'INFO';
   title: string;
   message: string;
@@ -115,7 +112,6 @@ export interface UnifiedNotificationItem {
   attendedBy?: string | null;
   previousStatus?: string;
   newStatus?: string;
-  assetActionType?: string;
   elapsedMinutes: number;
   elapsedSeconds: number;
   isUnattended5Mins: boolean;
@@ -126,7 +122,6 @@ export interface UnifiedNotificationItem {
   rawPart?: SparePart;
   rawReq?: PartRequisition;
   rawNotif?: AppNotification;
-  rawAssetLog?: AssetLogEntry;
   acknowledged?: boolean;
 }
 
@@ -160,7 +155,6 @@ export default function NotificationsPage() {
   const [machines, setMachines] = useState<Machine[]>([]);
   const [requisitions, setRequisitions] = useState<PartRequisition[]>([]);
   const [appNotifs, setAppNotifs] = useState<AppNotification[]>([]);
-  const [assetLogs, setAssetLogs] = useState<AssetLogEntry[]>([]);
 
   // User UI controls
   const [activeTab, setActiveTab] = useState<NotificationCategory>('ALL');
@@ -170,6 +164,7 @@ export default function NotificationsPage() {
   const [selectedSeverity, setSelectedSeverity] = useState<string>('ALL');
   const [isMuted, setIsMuted] = useState(false);
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+  const [isReminderDialogOpen, setIsReminderDialogOpen] = useState(false);
 
   // Assign Mechanic Modal state
   const [assigningItem, setAssigningItem] = useState<UnifiedNotificationItem | null>(null);
@@ -219,7 +214,7 @@ export default function NotificationsPage() {
     setSelectedMechanic(candidate ? candidate.name : dynamicTechnicians[0]?.name || '');
   };
 
-  // Subscribe to CMMS and Asset Log streams
+  // Subscribe to CMMS streams
   useEffect(() => {
     const unsubRepairs = subscribeRepairs((data) => setRepairs(data));
     const unsubPpm = subscribePPMSchedules((data) => setPpmSchedules(data));
@@ -227,7 +222,6 @@ export default function NotificationsPage() {
     const unsubMachines = subscribeMachines((data) => setMachines(data));
     const unsubReqs = subscribeRequisitions((data) => setRequisitions(data));
     const unsubNotifs = subscribeNotifications((data) => setAppNotifs(data));
-    const unsubAssetLogs = subscribeAssetLogs((data) => setAssetLogs(data));
 
     return () => {
       unsubRepairs();
@@ -236,7 +230,6 @@ export default function NotificationsPage() {
       unsubMachines();
       unsubReqs();
       unsubNotifs();
-      unsubAssetLogs();
     };
   }, []);
 
@@ -364,59 +357,7 @@ export default function NotificationsPage() {
       }
     });
 
-    // 2. Process Actions Done on Assets (from AssetLogEntry stream)
-    assetLogs.forEach((log) => {
-      const logTime = log.changedAt ? new Date(log.changedAt).getTime() : nowMs;
-      const elapsedMs = Math.max(0, nowMs - logTime);
-      const elapsedSec = Math.floor(elapsedMs / 1000);
-      const elapsedMin = Math.floor(elapsedSec / 60);
-
-      let title = `🛠️ Asset Action: ${log.machineId}`;
-      let severity: 'CRITICAL' | 'WARNING' | 'INFO' = 'INFO';
-
-      if (log.action === 'IDLE_TO_ACTIVE' || log.newStatus === 'ACTIVE') {
-        title = `⚡ Asset Activated: ${log.machineId} moved to ACTIVE on ${log.line || 'Line'}`;
-        severity = 'INFO';
-      } else if (log.action === 'ACTIVE_TO_IDLE' || log.newStatus === 'IDLE') {
-        title = `⏸️ Asset Set to Standby: ${log.machineId} placed on IDLE (${log.line || 'Floor'})`;
-        severity = 'WARNING';
-      } else if (log.action === 'ZONE_LINE_CHANGE') {
-        title = `🔄 Asset Relocated: ${log.machineId} assigned to ${log.zone || ''} • ${log.line || ''} (${log.stationNo || 'Station'})`;
-        severity = 'INFO';
-      } else if (log.newStatus === 'BREAKDOWN') {
-        title = `🚨 Asset Breakdown Logged: ${log.machineId} transitioned to BREAKDOWN`;
-        severity = 'CRITICAL';
-      } else if (log.action === 'STATUS_CHANGE') {
-        title = `🏷️ Asset Status: ${log.machineId} changed from ${log.previousStatus} ➔ ${log.newStatus}`;
-        severity = log.newStatus === 'UNDER_MAINTENANCE' ? 'WARNING' : 'INFO';
-      }
-
-      list.push({
-        id: `NOTIF-ASSET-${log.id}`,
-        category: 'ASSET_ACTION',
-        severity,
-        title,
-        message: `${log.notes || `Asset ${log.machineName || log.machineId} status transitioned to ${log.newStatus}`}. Logged by ${log.changedBy || 'Technician'} (${log.shift || 'Shift A'}).`,
-        timestamp: log.changedAt || new Date().toISOString(),
-        machineId: log.machineId,
-        machineName: log.machineName,
-        line: log.line,
-        stationNo: log.stationNo,
-        unit: log.unit || log.machineUnit || 'UNIT - 1',
-        attendedBy: log.changedBy,
-        previousStatus: log.previousStatus,
-        newStatus: log.newStatus,
-        assetActionType: log.action,
-        elapsedMinutes: elapsedMin,
-        elapsedSeconds: elapsedSec,
-        isUnattended5Mins: false,
-        targetRoles: ['ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN', 'CEO'],
-        targetTrade: 'ALL',
-        rawAssetLog: log,
-      });
-    });
-
-    // 3. Process Overdue PPMs
+    // 2. Process Overdue PPMs
     ppmSchedules.forEach((ppm) => {
       if (ppm.status === 'OVERDUE' || (ppm.status === 'PENDING' && new Date(ppm.nextDue).getTime() < nowMs)) {
         const matchingMachine = machines.find(
@@ -546,7 +487,7 @@ export default function NotificationsPage() {
     });
 
     return list;
-  }, [repairs, assetLogs, ppmSchedules, parts, machines, requisitions, appNotifs, nowMs]);
+  }, [repairs, ppmSchedules, parts, machines, requisitions, appNotifs, nowMs]);
 
   // Helper to match notification to target role scope
   const matchesRoleScope = (item: UnifiedNotificationItem, scope: RoleScope): boolean => {
@@ -582,7 +523,6 @@ export default function NotificationsPage() {
         return (
           item.category === 'UNATTENDED_5M' ||
           item.category === 'BREAKDOWN_WARNING' ||
-          item.category === 'ASSET_ACTION' ||
           item.category === 'PPM_OVERDUE' ||
           (Array.isArray(item.targetRoles) && (item.targetRoles.includes('SENIOR_MECHANIC') || item.targetRoles.includes('SENIOR_ELECTRICIAN')))
         );
@@ -618,7 +558,6 @@ export default function NotificationsPage() {
       return (
         item.category === 'UNATTENDED_5M' ||
         item.category === 'BREAKDOWN_WARNING' ||
-        item.category === 'ASSET_ACTION' ||
         item.category === 'PPM_OVERDUE' ||
         (Array.isArray(item.targetRoles) && (item.targetRoles.includes('SENIOR_MECHANIC') || item.targetRoles.includes('SENIOR_ELECTRICIAN')))
       );
@@ -663,7 +602,6 @@ export default function NotificationsPage() {
       // Tab Category filter
       if (activeTab === 'UNATTENDED_5M' && !item.isUnattended5Mins) return false;
       if (activeTab === 'BREAKDOWN_WARNING' && item.category !== 'BREAKDOWN_WARNING' && item.category !== 'UNATTENDED_5M') return false;
-      if (activeTab === 'ASSET_ACTIONS' && item.category !== 'ASSET_ACTION') return false;
       if (activeTab === 'PPM_OVERDUE' && item.category !== 'PPM_OVERDUE') return false;
       if (activeTab === 'LOW_STOCK' && item.category !== 'LOW_STOCK') return false;
       if (activeTab === 'APPROVALS' && item.category !== 'APPROVAL') return false;
@@ -700,10 +638,6 @@ export default function NotificationsPage() {
 
   const breakdownWarningCount = useMemo(() => {
     return roleAndUnitScopedNotifications.filter((n) => n.category === 'BREAKDOWN_WARNING' || n.category === 'UNATTENDED_5M').length;
-  }, [roleAndUnitScopedNotifications]);
-
-  const assetActionsCount = useMemo(() => {
-    return roleAndUnitScopedNotifications.filter((n) => n.category === 'ASSET_ACTION').length;
   }, [roleAndUnitScopedNotifications]);
 
   const ppmOverdueCount = useMemo(() => {
@@ -859,6 +793,15 @@ export default function NotificationsPage() {
         <div className="flex items-center gap-2 self-start md:self-auto no-print">
           <button
             type="button"
+            onClick={() => setIsReminderDialogOpen(true)}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1.5"
+          >
+            <Calendar className="w-4 h-4" />
+            <span>Maintenance Reminder Dialog</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setIsMuted(!isMuted)}
             className={`p-2 rounded-xl border text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${isMuted
                 ? 'bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200'
@@ -884,7 +827,7 @@ export default function NotificationsPage() {
             <button
               type="button"
               onClick={handleClearAll}
-              className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+              className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
             >
               <Check className="w-3.5 h-3.5" />
               <span>Mark View Read</span>
@@ -968,7 +911,7 @@ export default function NotificationsPage() {
       )}
 
       {/* ─── 4. CATEGORY SUMMARY METRIC CARDS ────────────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {/* Unattended 5m */}
         <div
           onClick={() => setActiveTab('UNATTENDED_5M')}
@@ -1001,35 +944,19 @@ export default function NotificationsPage() {
           <div className="text-[10px] text-slate-500 font-medium mt-1">Defects &amp; repair tickets</div>
         </div>
 
-        {/* Asset Actions Done */}
+        {/* PPM Overdue */}
         <div
-          onClick={() => setActiveTab('ASSET_ACTIONS')}
-          className={`p-4 rounded-2xl border transition cursor-pointer shadow-2xs ${activeTab === 'ASSET_ACTIONS'
+          onClick={() => setActiveTab('PPM_OVERDUE')}
+          className={`p-4 rounded-2xl border transition cursor-pointer shadow-2xs ${activeTab === 'PPM_OVERDUE'
               ? 'bg-indigo-50/80 border-indigo-400 ring-2 ring-indigo-500/20'
               : 'bg-white border-slate-200/80 hover:border-indigo-300'
             }`}
         >
           <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
-            <span>Asset Actions</span>
-            <ArrowRightLeft className="w-3.5 h-3.5 text-indigo-600" />
-          </div>
-          <div className="text-2xl font-black text-indigo-700">{assetActionsCount}</div>
-          <div className="text-[10px] text-slate-500 font-medium mt-1">Status &amp; relocations</div>
-        </div>
-
-        {/* PPM Overdue */}
-        <div
-          onClick={() => setActiveTab('PPM_OVERDUE')}
-          className={`p-4 rounded-2xl border transition cursor-pointer shadow-2xs ${activeTab === 'PPM_OVERDUE'
-              ? 'bg-blue-50/80 border-blue-400 ring-2 ring-blue-500/20'
-              : 'bg-white border-slate-200/80 hover:border-blue-300'
-            }`}
-        >
-          <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
             <span>Overdue PPM</span>
-            <Clock className="w-3.5 h-3.5 text-blue-600" />
+            <Clock className="w-3.5 h-3.5 text-indigo-600" />
           </div>
-          <div className="text-2xl font-black text-blue-700">{ppmOverdueCount}</div>
+          <div className="text-2xl font-black font-mono text-indigo-700">{ppmOverdueCount}</div>
           <div className="text-[10px] text-slate-500 font-medium mt-1">Scheduled service due</div>
         </div>
 
@@ -1037,15 +964,15 @@ export default function NotificationsPage() {
         <div
           onClick={() => setActiveTab('LOW_STOCK')}
           className={`p-4 rounded-2xl border transition cursor-pointer shadow-2xs ${activeTab === 'LOW_STOCK'
-              ? 'bg-orange-50/80 border-orange-400 ring-2 ring-orange-500/20'
-              : 'bg-white border-slate-200/80 hover:border-orange-300'
+              ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-500/20'
+              : 'bg-white border-slate-200/80 hover:border-amber-300'
             }`}
         >
           <div className="flex items-center justify-between text-xs font-bold text-slate-500 mb-1.5">
             <span>Tool Crib</span>
-            <Package className="w-3.5 h-3.5 text-orange-600" />
+            <Package className="w-3.5 h-3.5 text-amber-600" />
           </div>
-          <div className="text-2xl font-black text-orange-700">{lowStockCount}</div>
+          <div className="text-2xl font-black font-mono text-amber-700">{lowStockCount}</div>
           <div className="text-[10px] text-slate-500 font-medium mt-1">Below safety stock</div>
         </div>
 
@@ -1074,7 +1001,7 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setActiveTab('ALL')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${activeTab === 'ALL'
-                ? 'bg-slate-900 text-white shadow-xs'
+                ? 'bg-emerald-600 text-white shadow-xs'
                 : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
           >
@@ -1106,20 +1033,9 @@ export default function NotificationsPage() {
 
           <button
             type="button"
-            onClick={() => setActiveTab('ASSET_ACTIONS')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${activeTab === 'ASSET_ACTIONS'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-              }`}
-          >
-            Asset Actions ({assetActionsCount})
-          </button>
-
-          <button
-            type="button"
             onClick={() => setActiveTab('PPM_OVERDUE')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${activeTab === 'PPM_OVERDUE'
-                ? 'bg-blue-600 text-white shadow-xs'
+                ? 'bg-indigo-600 text-white shadow-xs'
                 : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
           >
@@ -1130,7 +1046,7 @@ export default function NotificationsPage() {
             type="button"
             onClick={() => setActiveTab('LOW_STOCK')}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${activeTab === 'LOW_STOCK'
-                ? 'bg-orange-600 text-white shadow-xs'
+                ? 'bg-amber-500 text-white shadow-xs'
                 : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
           >
@@ -1242,29 +1158,24 @@ export default function NotificationsPage() {
         ) : (
           filteredNotifications.map((item) => {
             const isUnattended = item.isUnattended5Mins;
-            const isAssetAction = item.category === 'ASSET_ACTION';
 
             return (
               <div
                 key={item.id}
                 className={`bg-white rounded-2xl border transition-all p-4 sm:p-5 shadow-2xs hover:shadow-xs relative overflow-hidden ${isUnattended
                     ? 'border-rose-300 ring-1 ring-rose-500/20 bg-rose-50/15'
-                    : isAssetAction
-                      ? 'border-indigo-200/90 bg-indigo-50/10'
-                      : item.severity === 'CRITICAL'
-                        ? 'border-rose-200'
-                        : 'border-slate-200/80'
+                    : item.severity === 'CRITICAL'
+                      ? 'border-rose-200'
+                      : 'border-slate-200/80'
                   }`}
               >
                 {/* Left Accent Bar */}
                 <div
                   className={`absolute left-0 top-0 bottom-0 w-1.5 ${isUnattended
                       ? 'bg-rose-600'
-                      : isAssetAction
-                        ? 'bg-indigo-600'
-                        : item.severity === 'CRITICAL'
-                          ? 'bg-rose-500'
-                          : 'bg-amber-500'
+                      : item.severity === 'CRITICAL'
+                        ? 'bg-rose-500'
+                        : 'bg-amber-500'
                     }`}
                 />
 
@@ -1276,20 +1187,16 @@ export default function NotificationsPage() {
                         <span className="p-2.5 rounded-xl bg-rose-100 text-rose-700 border border-rose-300 flex items-center justify-center animate-pulse">
                           <Flame className="w-5 h-5 text-rose-600" />
                         </span>
-                      ) : isAssetAction ? (
-                        <span className="p-2.5 rounded-xl bg-indigo-100 text-indigo-700 border border-indigo-300 flex items-center justify-center">
-                          <ArrowRightLeft className="w-5 h-5 text-indigo-600" />
-                        </span>
                       ) : item.category === 'BREAKDOWN_WARNING' ? (
                         <span className="p-2.5 rounded-xl bg-amber-100 text-amber-800 border border-amber-300 flex items-center justify-center">
                           <Wrench className="w-5 h-5" />
                         </span>
                       ) : item.category === 'PPM_OVERDUE' ? (
-                        <span className="p-2.5 rounded-xl bg-blue-100 text-blue-800 border border-blue-300 flex items-center justify-center">
+                        <span className="p-2.5 rounded-xl bg-indigo-100 text-indigo-800 border border-indigo-300 flex items-center justify-center">
                           <Clock className="w-5 h-5" />
                         </span>
                       ) : item.category === 'LOW_STOCK' ? (
-                        <span className="p-2.5 rounded-xl bg-orange-100 text-orange-800 border border-orange-300 flex items-center justify-center">
+                        <span className="p-2.5 rounded-xl bg-amber-100 text-amber-800 border border-amber-300 flex items-center justify-center">
                           <Package className="w-5 h-5" />
                         </span>
                       ) : (
@@ -1316,7 +1223,7 @@ export default function NotificationsPage() {
                             </>
                           ) : item.category === 'LOW_STOCK' ? (
                             <>
-                              <Package className="w-3 h-3 text-orange-600" />
+                              <Package className="w-3 h-3 text-amber-600" />
                               <span>Store &amp; Crib</span>
                             </>
                           ) : item.category === 'APPROVAL' ? (
@@ -1339,19 +1246,10 @@ export default function NotificationsPage() {
                           </span>
                         )}
 
-                        {isAssetAction && (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200 uppercase tracking-wider flex items-center gap-1">
-                            <Activity className="w-3 h-3 text-indigo-600" />
-                            <span>Asset Action Log</span>
-                          </span>
-                        )}
-
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${item.severity === 'CRITICAL'
                               ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                              : isAssetAction
-                                ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
-                                : 'bg-amber-100 text-amber-900 border border-amber-200'
+                              : 'bg-amber-100 text-amber-900 border border-amber-200'
                             }`}
                         >
                           {item.severity}
@@ -1388,7 +1286,7 @@ export default function NotificationsPage() {
                         {item.attendedBy && item.attendedBy !== 'Unassigned' && (
                           <span className="flex items-center gap-1 font-medium text-slate-700">
                             <User className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{isAssetAction ? 'Changed by' : 'Attendant'}: <strong>{item.attendedBy}</strong></span>
+                            <span>Attendant: <strong>{item.attendedBy}</strong></span>
                           </span>
                         )}
 
@@ -1422,7 +1320,7 @@ export default function NotificationsPage() {
                         <button
                           type="button"
                           onClick={() => handleOpenAssignModal(item)}
-                          className="px-3 py-1.5 bg-[#00897b] hover:bg-[#00796b] text-white rounded-xl text-xs font-bold transition shadow-2xs flex items-center gap-1 cursor-pointer"
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-2xs flex items-center gap-1 cursor-pointer"
                           title="Dispatch technician to this machine"
                         >
                           <Wrench className="w-3.5 h-3.5" />
@@ -1576,6 +1474,122 @@ export default function NotificationsPage() {
                   <Check className="w-4 h-4" />
                   <span>Dispatch {selectedMechanic}</span>
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── 8. MAINTENANCE REMINDER DIALOG (WIDE 1200PX MAX-WIDTH MODAL) ──── */}
+      {isReminderDialogOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white rounded-3xl max-w-[1200px] w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 flex flex-col">
+            <div className="sticky top-0 z-10 bg-white px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center">
+                  <Calendar className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Maintenance Reminder Dialog
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Plant-wide overdue PPM checks, upcoming service windows &amp; SLA breakdown reminders
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsReminderDialogOpen(false)}
+                className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              {/* Summary Strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200">
+                  <div className="text-[11px] font-bold uppercase text-rose-700">Unattended Breakdowns (&gt;5m)</div>
+                  <div className="text-2xl font-black font-mono tabular-nums text-rose-700 mt-1">{unattended5MCount}</div>
+                </div>
+                <div className="p-4 rounded-2xl bg-amber-100/70 border border-amber-200">
+                  <div className="text-[11px] font-bold uppercase text-amber-800">Overdue PPMs</div>
+                  <div className="text-2xl font-black font-mono tabular-nums text-amber-900 mt-1">{ppmOverdueCount}</div>
+                </div>
+                <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200">
+                  <div className="text-[11px] font-bold uppercase text-indigo-700">Pending Approvals &amp; Stock Alerts</div>
+                  <div className="text-2xl font-black font-mono tabular-nums text-indigo-700 mt-1">
+                    {approvalsCount + lowStockCount}
+                  </div>
+                </div>
+              </div>
+
+              {/* Reminder Table */}
+              <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-bold">
+                      <tr>
+                        <th className="py-3 px-4">Type</th>
+                        <th className="py-3 px-4">Machine / Unit</th>
+                        <th className="py-3 px-4">Reminder Details</th>
+                        <th className="py-3 px-4">Assigned / Trade</th>
+                        <th className="py-3 px-4">Severity</th>
+                        <th className="py-3 px-4 text-right">Quick Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {roleAndUnitScopedNotifications.slice(0, 25).map((item) => (
+                        <tr key={`rem-${item.id}`} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">{item.category.replace(/_/g, ' ')}</td>
+                          <td className="py-3 px-4 font-mono text-slate-900 whitespace-nowrap">
+                            {item.machineId || 'Plant'} &bull; {item.unit || 'UNIT - 1'}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-semibold text-slate-800">{item.title}</div>
+                            <div className="text-[11px] text-slate-500 line-clamp-1">{item.message}</div>
+                          </td>
+                          <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                            {item.attendedBy || item.targetTrade || 'Operations'}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                item.severity === 'CRITICAL'
+                                  ? 'bg-rose-50 text-rose-600 border border-rose-200'
+                                  : item.severity === 'WARNING'
+                                    ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                                    : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                              }`}
+                            >
+                              {item.severity}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleDismiss(item.id);
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              Acknowledge
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {roleAndUnitScopedNotifications.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-slate-400">
+                            All maintenance reminders are clear.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
           </div>

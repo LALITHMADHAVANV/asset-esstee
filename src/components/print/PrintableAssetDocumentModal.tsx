@@ -170,7 +170,7 @@ export function PrintableAssetDocumentModal({
               onClick={() => setPrintMode('TAG')}
               className={`px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 cursor-pointer ${
                 printMode === 'TAG'
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
@@ -183,7 +183,7 @@ export function PrintableAssetDocumentModal({
               onClick={() => setPrintMode('DOCUMENT')}
               className={`px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 cursor-pointer ${
                 printMode === 'DOCUMENT'
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
@@ -196,7 +196,7 @@ export function PrintableAssetDocumentModal({
               onClick={() => setPrintMode('BATCH')}
               className={`px-3 py-1.5 rounded-xl border transition flex items-center gap-1.5 cursor-pointer ${
                 printMode === 'BATCH'
-                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
@@ -291,7 +291,7 @@ export function PrintableAssetDocumentModal({
                     <div className="text-slate-500 text-[10px]">
                       Printed: {new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </div>
-                    <span className="inline-block mt-1 px-2.5 py-0.5 text-[9px] font-black bg-slate-950 text-white rounded uppercase">
+                    <span className="inline-block mt-1 px-2.5 py-0.5 text-[9px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200 rounded uppercase">
                       Status: {asset.status || 'ACTIVE'}
                     </span>
                   </div>
@@ -592,7 +592,7 @@ export function PrintableAssetDocumentModal({
             <button
               type="button"
               onClick={handleTriggerPrint}
-              className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shadow-sm"
+              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 transition cursor-pointer shadow-xs"
             >
               <Printer className="w-4 h-4" />
               <span>Print Document</span>

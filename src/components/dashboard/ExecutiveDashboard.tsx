@@ -140,19 +140,37 @@ export function ExecutiveDashboard({
     [requisitions]
   );
 
-  // Real Repair Cost Calculation (parts cost + technician labor)
+  // Fleet Uptime %, Active Breakdowns & PPM Compliance %
+  const fleetUptimePct = useMemo(() => {
+    if (machines.length === 0) return 100;
+    const down = machines.filter((m) => m.status === 'BREAKDOWN').length;
+    return Math.round(((machines.length - down) / machines.length) * 1000) / 10;
+  }, [machines]);
+
+  const activeBreakdownsCount = useMemo(() => {
+    return repairs.filter((r) => r.status !== 'COMPLETED' && r.status !== 'REJECTED').length;
+  }, [repairs]);
+
+  const ppmCompliancePct = useMemo(() => {
+    if (ppmSchedules.length === 0) return 100;
+    return Math.round((completedPpm / ppmSchedules.length) * 100);
+  }, [ppmSchedules, completedPpm]);
+
+  // Real Repair Cost Calculation (Parts cost only — no labor cost)
   const totalRepairCost = useMemo(() => {
     return repairs.reduce((acc, r) => {
+      if (typeof r.partsCost === 'number' && r.partsCost > 0) {
+        return acc + r.partsCost;
+      }
       const partsCost = (r.partsUsed || []).reduce((pAcc, pu) => {
         const part = parts.find((sp) => sp.partId === pu.partId || sp.sku === pu.sku);
         return pAcc + (part ? part.unitCost * pu.quantity : pu.quantity * 250);
       }, 0);
-      const laborCost = Math.round(((r.downtimeMinutes || 0) / 60) * 300);
-      return acc + partsCost + laborCost;
+      return acc + partsCost;
     }, 0);
   }, [repairs, parts]);
 
-  // Real Maintenance Cost (PPM routines + approved requisitions)
+  // Real Maintenance Cost (PPM consumables + approved requisitions)
   const totalMaintenanceCost = useMemo(() => {
     const reqCost = approvedMaintenanceRequisitions
       .reduce((acc, req) => acc + (req.estimatedCost || 0), 0);
@@ -233,12 +251,14 @@ export function ExecutiveDashboard({
       });
 
       const repairCost = monthRepairs.reduce((acc, r) => {
+        if (typeof r.partsCost === 'number' && r.partsCost > 0) {
+          return acc + r.partsCost;
+        }
         const partsCost = (r.partsUsed || []).reduce((pAcc, pu) => {
           const part = parts.find((sp) => sp.partId === pu.partId || sp.sku === pu.sku);
-          return pAcc + (part ? part.unitCost * pu.quantity : 150);
+          return pAcc + (part ? part.unitCost * pu.quantity : pu.quantity * 150);
         }, 0);
-        const laborCost = Math.round(((r.downtimeMinutes || 0) / 60) * 300);
-        return acc + partsCost + laborCost;
+        return acc + partsCost;
       }, 0);
 
       const maintCost = monthPpms.length * 450 + monthRepairs.length * 150;
@@ -308,11 +328,11 @@ export function ExecutiveDashboard({
     });
 
     const colors = [
-      { color: 'bg-rose-500', barColor: '#ef4444' },
-      { color: 'bg-orange-500', barColor: '#f97316' },
-      { color: 'bg-amber-400', barColor: '#facc15' },
+      { color: 'bg-rose-600', barColor: '#e11d48' },
+      { color: 'bg-amber-500', barColor: '#f59e0b' },
+      { color: 'bg-amber-400', barColor: '#fbbf24' },
       { color: 'bg-emerald-500', barColor: '#10b981' },
-      { color: 'bg-blue-600', barColor: '#2563eb' },
+      { color: 'bg-indigo-600', barColor: '#4f46e5' },
     ];
 
     return Object.entries(downtimeMap)
@@ -335,10 +355,13 @@ export function ExecutiveDashboard({
     return Math.max(...topDowntimeMachines.map((m) => m.hours), 10);
   }, [topDowntimeMachines]);
 
-  // ─── 6. REAL COST BREAKDOWN ───────────────────────────────────────────
+  // ─── 6. REAL COST BREAKDOWN (Parts, External Spares, Asset Capex, Routine — No Labor) ─
   const costBreakdown = useMemo(() => {
     // 1. Spare parts cost from repair usage
     const partsFromRepairs = repairs.reduce((acc, r) => {
+      if (typeof r.partsCost === 'number' && r.partsCost > 0) {
+        return acc + r.partsCost;
+      }
       return (
         acc +
         (r.partsUsed || []).reduce((pAcc, pu) => {
@@ -348,36 +371,34 @@ export function ExecutiveDashboard({
       );
     }, 0);
 
-    // 2. Technician labor cost (approx ₹300/hr)
-    const totalLabor = repairs.reduce((acc, r) => {
-      return acc + Math.round(((r.downtimeMinutes || 0) / 60) * 300);
-    }, 0);
-
-    // 3. Requisitions / External contract procurement
+    // 2. Requisitions / External spares procurement
     const externalSpares = requisitions
       .filter((req) => req.status === 'APPROVED_BY_CEO' || req.status === 'ORDERED' || req.status === 'FULFILLED')
       .reduce((acc, req) => acc + (req.estimatedCost || 0), 0);
 
-    // 4. Replacement Capex of decommissioned/scrap units
+    // 3. Asset Capex of decommissioned/scrap units
     const replacementCapex = machines
       .filter((m) => m.status === 'SCRAP')
       .reduce((acc, m) => acc + (m.cost || 40000), 0);
 
-    const totalCost = partsFromRepairs + totalLabor + externalSpares + replacementCapex;
+    // 4. Routine / PPM Consumables
+    const routineAmount = ppmSchedules.filter((p) => p.status === 'COMPLETED').length * 450;
 
-    const partsPct = totalCost > 0 ? Math.round(((partsFromRepairs + externalSpares) / totalCost) * 100) : 0;
-    const laborPct = totalCost > 0 ? Math.round((totalLabor / totalCost) * 100) : 0;
+    const totalCost = partsFromRepairs + externalSpares + replacementCapex + routineAmount;
+
+    const partsPct = totalCost > 0 ? Math.round((partsFromRepairs / totalCost) * 100) : 0;
+    const externalPct = totalCost > 0 ? Math.round((externalSpares / totalCost) * 100) : 0;
     const replacePct = totalCost > 0 ? Math.round((replacementCapex / totalCost) * 100) : 0;
-    const otherPct = totalCost > 0 ? Math.max(0, 100 - partsPct - laborPct - replacePct) : 0;
+    const otherPct = totalCost > 0 ? Math.max(0, 100 - partsPct - externalPct - replacePct) : 0;
 
     return {
       total: totalCost,
-      spareParts: { amount: partsFromRepairs + externalSpares, pct: partsPct },
-      labor: { amount: totalLabor, pct: laborPct },
+      spareParts: { amount: partsFromRepairs, pct: partsPct },
+      externalSpares: { amount: externalSpares, pct: externalPct },
       replacement: { amount: replacementCapex, pct: replacePct },
-      routineOther: { amount: Math.max(0, totalCost - (partsFromRepairs + externalSpares + totalLabor + replacementCapex)), pct: otherPct },
+      routineOther: { amount: routineAmount, pct: otherPct },
     };
-  }, [repairs, parts, requisitions, machines]);
+  }, [repairs, parts, requisitions, machines, ppmSchedules]);
 
   const recurringPatterns = useMemo(() => {
     const counts = new Map<string, number>();
@@ -401,7 +422,7 @@ export function ExecutiveDashboard({
       if (r.attendedBy) faultMap[issue].mechanics.add(r.attendedBy);
     });
 
-    const dotColors = ['bg-rose-500', 'bg-amber-500', 'bg-blue-600', 'bg-purple-500', 'bg-emerald-500'];
+    const dotColors = ['bg-rose-500', 'bg-amber-500', 'bg-indigo-600', 'bg-slate-500', 'bg-emerald-500'];
 
     return Object.values(faultMap)
       .sort((a, b) => b.count - a.count)
@@ -428,16 +449,18 @@ export function ExecutiveDashboard({
           ? `${Math.round((r.downtimeMinutes / 60) * 10) / 10} hrs`
           : '0 min';
 
-        const partsCost = (r.partsUsed || []).reduce((acc, pu) => {
-          const part = parts.find((sp) => sp.partId === pu.partId || sp.sku === pu.sku);
-          return acc + (part ? part.unitCost * pu.quantity : 0);
-        }, 0);
-        const laborCost = Math.round(((r.downtimeMinutes || 0) / 60) * 300);
-        const totalCost = partsCost + laborCost;
+        const partsCost =
+          typeof r.partsCost === 'number' && r.partsCost > 0
+            ? r.partsCost
+            : (r.partsUsed || []).reduce((acc, pu) => {
+                const part = parts.find((sp) => sp.partId === pu.partId || sp.sku === pu.sku);
+                return acc + (part ? part.unitCost * pu.quantity : 0);
+              }, 0);
+        const totalCost = partsCost;
 
         let statusClass = 'bg-slate-100 text-slate-800';
         if (r.status === 'COMPLETED') statusClass = 'bg-emerald-100 text-emerald-800';
-        else if (r.status === 'IN_PROGRESS') statusClass = 'bg-blue-100 text-blue-800';
+        else if (r.status === 'IN_PROGRESS') statusClass = 'bg-indigo-100 text-indigo-800';
         else if (r.status === 'ASSIGNED') statusClass = 'bg-indigo-100 text-indigo-800';
         else if (r.status === 'PENDING') statusClass = 'bg-amber-100 text-amber-800';
 
@@ -457,129 +480,125 @@ export function ExecutiveDashboard({
 
   return (
     <div className="space-y-5 pb-12 animate-in fade-in duration-150">
-      {/* ─── 1. TOP 5 KPI CARDS (COMPUTED FROM REAL FACTORY DATA) ──────── */}
+      {/* ─── 1. TOP 5 KPI CARDS (FLEET UPTIME, BREAKDOWNS, PARTS REPAIR COST, MAINT COST, PPM COMPLIANCE) ──────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* Card 1: Maintenance Activities Completed */}
+        {/* Card 1: Fleet Uptime % */}
         <div
-          onClick={() => openDrillDown('completed_tasks', 'Completed Activities Drilldown')}
-          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-blue-300 hover:shadow-sm transition cursor-pointer group"
-        >
-          <div>
-            <div className="w-10 h-10 rounded-xl bg-blue-100/80 text-blue-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
-              <Wrench className="w-5 h-5" />
-            </div>
-            <div className="text-xs font-semibold text-slate-600">
-              Maintenance Activities Completed
-            </div>
-            <div className="text-3xl font-black text-slate-900 mt-2 font-mono">
-              {totalActivitiesCompleted}
-            </div>
-            <div className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 mt-1.5">
-              <span>{completedRepairs} Repairs • {completedPpm} PPM</span>
-            </div>
-          </div>
-          <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
-            {repairs.filter((r) => r.status !== 'COMPLETED').length} currently active tickets.
-          </div>
-        </div>
-
-        {/* Card 2: Total Repair Cost */}
-        <div
-          onClick={() => openDrillDown('cost_analysis', 'Repair Costs Breakdown')}
-          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-rose-300 hover:shadow-sm transition cursor-pointer group"
-        >
-          <div>
-            <div className="w-10 h-10 rounded-xl bg-rose-100/80 text-rose-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
-              <Coins className="w-5 h-5" />
-            </div>
-            <div className="text-xs font-semibold text-slate-600">
-              Estimated Repair Cost
-            </div>
-            <div className="text-3xl font-black text-slate-900 mt-2 font-mono">
-              {formatMoney(totalRepairCost)}
-            </div>
-            <div className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 mt-1.5">
-              <span>{repairs.length} work orders · estimated</span>
-            </div>
-          </div>
-          <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
-            Uses catalog parts cost and estimated labour at ₹300/hour.
-          </div>
-        </div>
-
-        {/* Card 3: Total Maintenance Cost */}
-        <div
-          onClick={() => openDrillDown('pending_requisitions', 'Maintenance Requisitions', { filterDefault: 'approved' })}
+          onClick={() => openDrillDown('operational_assets', 'Fleet Uptime & Asset Status')}
           className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-emerald-300 hover:shadow-sm transition cursor-pointer group"
         >
           <div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-100/80 text-emerald-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
-              <Settings className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
+              <TrendingUp className="w-5 h-5" />
             </div>
             <div className="text-xs font-semibold text-slate-600">
-              Estimated Maintenance Cost
+              Fleet Uptime %
             </div>
-            <div className="text-3xl font-black text-slate-900 mt-2 font-mono">
-              {formatMoney(totalMaintenanceCost)}
+            <div className="text-3xl font-black text-slate-900 mt-2 font-mono tabular-nums">
+              {fleetUptimePct}%
             </div>
             <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 mt-1.5">
-              <span>{completedPpm} completed PPM · {approvedMaintenanceRequisitions.length} approved requisitions</span>
+              <span>{machines.filter((m) => m.status !== 'BREAKDOWN').length} / {machines.length} Operational</span>
             </div>
           </div>
           <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
-            Uses ₹450 per completed PPM plus approved requisition estimates.
+            {totalActivitiesCompleted} completed tasks ({completedRepairs} repairs · {completedPpm} PPM).
           </div>
         </div>
 
-        {/* Card 4: Recurring / Major Problems */}
+        {/* Card 2: Active Breakdowns */}
         <div
-          onClick={() => openDrillDown('open_tickets', 'Major Problems & Breakdowns', { filterDefault: 'major' })}
-          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-purple-300 hover:shadow-sm transition cursor-pointer group"
+          onClick={() => openDrillDown('open_tickets', 'Active Breakdowns & Open Tickets')}
+          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-rose-300 hover:shadow-sm transition cursor-pointer group"
         >
           <div>
-            <div className="w-10 h-10 rounded-xl bg-purple-100/80 text-purple-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div className="text-xs font-semibold text-slate-600">
-              Recurring / Major Problems
+              Active Breakdowns
             </div>
-            <div className="text-3xl font-black text-slate-900 mt-2 font-mono">
-              {majorProblemsCount}
+            <div className="text-3xl font-black text-slate-900 mt-2 font-mono tabular-nums">
+              {activeBreakdownsCount}
             </div>
-            <div className="inline-flex items-center gap-1 text-xs font-bold text-purple-700 mt-1.5">
-              <span>{majorProblemTickets.filter((r) => r.status !== 'COMPLETED' && r.status !== 'REJECTED').length} active · {recurringPatterns} recurring patterns</span>
+            <div className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 mt-1.5">
+              <span>{majorProblemsCount} major · {recurringPatterns} recurring</span>
             </div>
           </div>
           <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
-            Critical tickets or downtime of at least 60 minutes.
+            Live open breakdown &amp; line-change work orders.
           </div>
         </div>
 
-        {/* Card 5: Machines for Replacement (Recommended) */}
+        {/* Card 3: Total Repair Cost (Parts only) */}
         <div
-          onClick={() => {
-            if (machineReplacements.length > 0) {
-              setSelectedReplacement(machineReplacements[0]);
-            }
-          }}
-          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-teal-300 hover:shadow-sm transition cursor-pointer group"
+          onClick={() => openDrillDown('cost_analysis', 'Repair Parts Cost Breakdown')}
+          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-amber-300 hover:shadow-sm transition cursor-pointer group"
         >
           <div>
-            <div className="w-10 h-10 rounded-xl bg-teal-100/80 text-teal-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
-              <RefreshCw className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center mb-3 group-hover:scale-105 transition">
+              <Coins className="w-5 h-5" />
             </div>
-            <div className="text-xs font-semibold text-slate-600 flex items-center justify-between">
-              <span>Machines for Replacement</span>
+            <div className="text-xs font-semibold text-slate-600">
+              Total Repair Cost (Parts)
             </div>
-            <div className="text-3xl font-black text-slate-900 mt-2 font-mono">
-              {machineReplacements.length}
+            <div className="text-3xl font-black text-slate-900 mt-2 font-mono tabular-nums">
+              {formatMoney(totalRepairCost)}
             </div>
-            <div className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 mt-1.5">
-              <span>{machineReplacements.length > 0 ? '(Click to Review)' : '(All Healthy)'}</span>
+            <div className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 mt-1.5">
+              <span>{repairs.length} work orders · parts only</span>
             </div>
           </div>
           <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
-            Flagged via frequent breakdowns or scrap status.
+            Catalog spare parts consumed on repairs (excludes labor).
+          </div>
+        </div>
+
+        {/* Card 4: Total Maintenance Cost */}
+        <div
+          onClick={() => openDrillDown('pending_requisitions', 'Maintenance Requisitions', { filterDefault: 'approved' })}
+          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-indigo-300 hover:shadow-sm transition cursor-pointer group"
+        >
+          <div>
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
+              <Settings className="w-5 h-5" />
+            </div>
+            <div className="text-xs font-semibold text-slate-600">
+              Total Maintenance Cost
+            </div>
+            <div className="text-3xl font-black text-slate-900 mt-2 font-mono tabular-nums">
+              {formatMoney(totalMaintenanceCost)}
+            </div>
+            <div className="inline-flex items-center gap-1 text-xs font-bold text-indigo-600 mt-1.5">
+              <span>{approvedMaintenanceRequisitions.length} requisitions · {completedPpm} PPM</span>
+            </div>
+          </div>
+          <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
+            External spares, requisitions &amp; routine PPM materials.
+          </div>
+        </div>
+
+        {/* Card 5: PPM Compliance % */}
+        <div
+          onClick={() => openDrillDown('on_schedule', 'PPM Compliance Schedule')}
+          className="bg-white rounded-2xl p-5 border border-slate-200 shadow-xs flex flex-col justify-between hover:border-emerald-300 hover:shadow-sm transition cursor-pointer group"
+        >
+          <div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-3 group-hover:scale-105 transition">
+              <CheckCircle className="w-5 h-5" />
+            </div>
+            <div className="text-xs font-semibold text-slate-600">
+              PPM Compliance %
+            </div>
+            <div className="text-3xl font-black text-slate-900 mt-2 font-mono tabular-nums">
+              {ppmCompliancePct}%
+            </div>
+            <div className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 mt-1.5">
+              <span>{completedPpm} / {ppmSchedules.length} Completed</span>
+            </div>
+          </div>
+          <div className="text-[11px] text-slate-400 mt-3 pt-3 border-t border-slate-100">
+            {machineReplacements.length} units flagged for Capex review.
           </div>
         </div>
       </div>
@@ -597,12 +616,12 @@ export function ExecutiveDashboard({
                 <p className="text-[11px] text-slate-400">Monthly breakdown across calendar year</p>
               </div>
               <div className="flex items-center gap-3 text-[11px] font-semibold">
-                <span className="flex items-center gap-1 text-blue-600">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block" />
+                <span className="flex items-center gap-1 text-indigo-600">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 inline-block" />
                   Maint.
                 </span>
-                <span className="flex items-center gap-1 text-orange-500">
-                  <span className="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block" />
+                <span className="flex items-center gap-1 text-rose-600">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-600 inline-block" />
                   Repair
                 </span>
               </div>
@@ -656,7 +675,7 @@ export function ExecutiveDashboard({
                         width="10"
                         height={Math.max(maintHeight, 0)}
                         rx="2"
-                        fill="#3b82f6"
+                        fill="#4f46e5"
                         className="transition-opacity group-hover:opacity-80"
                       >
                         <title>{`${d.month} Maintenance: ${formatMoney(d.maintenance)}`}</title>
@@ -668,7 +687,7 @@ export function ExecutiveDashboard({
                         width="10"
                         height={Math.max(repairHeight, 0)}
                         rx="2"
-                        fill="#f97316"
+                        fill="#e11d48"
                         className="transition-opacity group-hover:opacity-80"
                       >
                         <title>{`${d.month} Repairs: ${formatMoney(d.repair)}`}</title>
@@ -719,7 +738,7 @@ export function ExecutiveDashboard({
                         cx="50"
                         cy="50"
                         r="38"
-                        stroke="#3b82f6"
+                        stroke="#4f46e5"
                         strokeWidth="16"
                         strokeDasharray={`${(maintenanceByType.preventive.pct / 100) * 238.7} 238.7`}
                         strokeDashoffset="0"
@@ -730,7 +749,7 @@ export function ExecutiveDashboard({
                         cx="50"
                         cy="50"
                         r="38"
-                        stroke="#f97316"
+                        stroke="#e11d48"
                         strokeWidth="16"
                         strokeDasharray={`${(maintenanceByType.corrective.pct / 100) * 238.7} 238.7`}
                         strokeDashoffset={`-${(maintenanceByType.preventive.pct / 100) * 238.7}`}
@@ -741,7 +760,7 @@ export function ExecutiveDashboard({
                         cx="50"
                         cy="50"
                         r="38"
-                        stroke="#10b981"
+                        stroke="#059669"
                         strokeWidth="16"
                         strokeDasharray={`${(maintenanceByType.predictive.pct / 100) * 238.7} 238.7`}
                         strokeDashoffset={`-${((maintenanceByType.preventive.pct + maintenanceByType.corrective.pct) / 100) * 238.7}`}
@@ -752,7 +771,7 @@ export function ExecutiveDashboard({
                         cx="50"
                         cy="50"
                         r="38"
-                        stroke="#8b5cf6"
+                        stroke="#f59e0b"
                         strokeWidth="16"
                         strokeDasharray={`${(maintenanceByType.routine.pct / 100) * 238.7} 238.7`}
                         strokeDashoffset={`-${((maintenanceByType.preventive.pct + maintenanceByType.corrective.pct + maintenanceByType.predictive.pct) / 100) * 238.7}`}
@@ -775,7 +794,7 @@ export function ExecutiveDashboard({
               <div className="space-y-2 text-xs flex-grow">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 shrink-0" />
                     <span className="text-slate-600">Preventive</span>
                   </div>
                   <span className="font-bold text-slate-900 font-mono">
@@ -785,7 +804,7 @@ export function ExecutiveDashboard({
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shrink-0" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-rose-600 shrink-0" />
                     <span className="text-slate-600">Corrective</span>
                   </div>
                   <span className="font-bold text-slate-900 font-mono">
@@ -805,7 +824,7 @@ export function ExecutiveDashboard({
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
                     <span className="text-slate-600">Routine</span>
                   </div>
                   <span className="font-bold text-slate-900 font-mono">
@@ -817,7 +836,7 @@ export function ExecutiveDashboard({
           </div>
           <div className="text-[11px] text-slate-400 pt-2 border-t border-slate-100 flex items-center justify-between">
             <span>Preventive Ratio: {maintenanceByType.preventive.pct}%</span>
-            <span className={maintenanceByType.preventive.pct >= 50 ? 'text-blue-600 font-semibold' : 'text-amber-600 font-semibold'}>
+            <span className={maintenanceByType.preventive.pct >= 50 ? 'text-indigo-600 font-semibold' : 'text-amber-600 font-semibold'}>
               {maintenanceByType.preventive.pct >= 50 ? 'Target ≥ 50% Met' : 'Target: ≥ 50%'}
             </span>
           </div>
@@ -938,7 +957,7 @@ export function ExecutiveDashboard({
               <h3 className="text-sm font-bold text-slate-900">
                 Cost Breakdown
               </h3>
-              <p className="text-[11px] text-slate-400">Distribution across spares, labor &amp; capex</p>
+              <p className="text-[11px] text-slate-400">Distribution across spares, capex &amp; routine</p>
             </div>
 
             <div className="flex items-center justify-between gap-4 mt-4">
@@ -953,32 +972,32 @@ export function ExecutiveDashboard({
                         cx="50"
                         cy="50"
                         r="38"
-                        stroke="#f97316"
+                        stroke="#f59e0b"
                         strokeWidth="16"
                         strokeDasharray={`${(costBreakdown.spareParts.pct / 100) * 238.7} 238.7`}
                         strokeDashoffset="0"
                         fill="none"
                       />
-                      {/* Labor */}
+                      {/* External Spares / Requisitions */}
                       <circle
                         cx="50"
                         cy="50"
                         r="38"
-                        stroke="#3b82f6"
+                        stroke="#4f46e5"
                         strokeWidth="16"
-                        strokeDasharray={`${(costBreakdown.labor.pct / 100) * 238.7} 238.7`}
+                        strokeDasharray={`${(costBreakdown.externalSpares.pct / 100) * 238.7} 238.7`}
                         strokeDashoffset={`-${(costBreakdown.spareParts.pct / 100) * 238.7}`}
                         fill="none"
                       />
-                      {/* Replacement Capex */}
+                      {/* Asset Capex */}
                       <circle
                         cx="50"
                         cy="50"
                         r="38"
-                        stroke="#8b5cf6"
+                        stroke="#059669"
                         strokeWidth="16"
                         strokeDasharray={`${(costBreakdown.replacement.pct / 100) * 238.7} 238.7`}
-                        strokeDashoffset={`-${((costBreakdown.spareParts.pct + costBreakdown.labor.pct) / 100) * 238.7}`}
+                        strokeDashoffset={`-${((costBreakdown.spareParts.pct + costBreakdown.externalSpares.pct) / 100) * 238.7}`}
                         fill="none"
                       />
                     </>
@@ -986,7 +1005,7 @@ export function ExecutiveDashboard({
                 </svg>
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-1">
-                  <span className="text-xs font-black text-slate-900 font-mono">
+                  <span className="text-xs font-black text-slate-900 font-mono tabular-nums">
                     {formatMoney(costBreakdown.total)}
                   </span>
                   <span className="text-[9px] uppercase font-bold text-slate-400 mt-0.5">Total Cost</span>
@@ -997,37 +1016,37 @@ export function ExecutiveDashboard({
               <div className="space-y-1.5 text-xs flex-grow">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-slate-600">
-                    <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
                     Spare Parts
                   </span>
-                  <span className="font-bold text-slate-900 font-mono">
+                  <span className="font-bold text-slate-900 font-mono tabular-nums">
                     {costBreakdown.spareParts.pct}% ({formatMoney(costBreakdown.spareParts.amount)})
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-slate-600">
-                    <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
-                    Labour Hours
+                    <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+                    External Spares
                   </span>
-                  <span className="font-bold text-slate-900 font-mono">
-                    {costBreakdown.labor.pct}% ({formatMoney(costBreakdown.labor.amount)})
+                  <span className="font-bold text-slate-900 font-mono tabular-nums">
+                    {costBreakdown.externalSpares.pct}% ({formatMoney(costBreakdown.externalSpares.amount)})
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-slate-600">
-                    <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
                     Asset Capex
                   </span>
-                  <span className="font-bold text-slate-900 font-mono">
+                  <span className="font-bold text-slate-900 font-mono tabular-nums">
                     {costBreakdown.replacement.pct}% ({formatMoney(costBreakdown.replacement.amount)})
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-slate-600">
                     <span className="w-2.5 h-2.5 rounded-full bg-slate-500" />
-                    Other / Service
+                    Routine / Other
                   </span>
-                  <span className="font-bold text-slate-900 font-mono">
+                  <span className="font-bold text-slate-900 font-mono tabular-nums">
                     {costBreakdown.routineOther.pct}% ({formatMoney(costBreakdown.routineOther.amount)})
                   </span>
                 </div>
@@ -1045,7 +1064,7 @@ export function ExecutiveDashboard({
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-purple-600" />
+                <AlertTriangle className="w-4 h-4 text-amber-600" />
                 <span>Recurring Events / Major Problems</span>
               </h3>
             </div>
@@ -1068,7 +1087,7 @@ export function ExecutiveDashboard({
                     </tr>
                   ) : (
                     recurringProblems.map((rp, idx) => (
-                      <tr key={idx} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
+                      <tr key={idx} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition">
                         <td className="py-2 px-2.5 font-semibold text-slate-900 border-r border-b border-slate-200 flex items-center gap-1.5">
                           <span className={`w-2 h-2 rounded-full ${rp.dotColor} shrink-0`} />
                           <span className="truncate max-w-[140px]">{rp.problem}</span>
@@ -1088,7 +1107,7 @@ export function ExecutiveDashboard({
           </div>
           <div className="text-[11px] text-slate-400 pt-2 border-t border-slate-100 flex justify-between">
             <span>Root-cause failure analysis</span>
-            <span className="text-purple-600 font-semibold">{recurringProblems.length} Active Patterns</span>
+            <span className="text-amber-700 font-semibold">{recurringProblems.length} Active Patterns</span>
           </div>
         </div>
 
@@ -1097,7 +1116,7 @@ export function ExecutiveDashboard({
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <RefreshCw className="w-4 h-4 text-teal-600" />
+                <RefreshCw className="w-4 h-4 text-emerald-600" />
                 <span>Machine Replacement Recommendation</span>
               </h3>
             </div>
@@ -1124,7 +1143,7 @@ export function ExecutiveDashboard({
                       <tr
                         key={idx}
                         onClick={() => setSelectedReplacement(mr)}
-                        className="hover:bg-blue-50/60 even:bg-slate-50/40 transition cursor-pointer"
+                        className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition cursor-pointer"
                         title="Click to review replacement Capex proposal"
                       >
                         <td className="py-2 px-2.5 font-bold text-slate-900 text-xs font-mono border-r border-b border-slate-200">
@@ -1154,7 +1173,7 @@ export function ExecutiveDashboard({
                 {formatMoney(machineReplacements.reduce((a, b) => a + b.cost, 0))}
               </strong>
             </span>
-            <span className="text-teal-700 font-bold">{machineReplacements.length} Units Flagged</span>
+            <span className="text-emerald-700 font-bold">{machineReplacements.length} Units Flagged</span>
           </div>
         </div>
       </div>
@@ -1198,7 +1217,7 @@ export function ExecutiveDashboard({
                     </tr>
                   ) : (
                     recentMajorProblems.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
+                      <tr key={idx} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition">
                         <td className="py-2 px-2 font-mono text-[11px] text-slate-600 whitespace-nowrap border-r border-b border-slate-200 tabular-nums">{p.date}</td>
                         <td className="py-2 px-2 font-bold text-slate-900 font-mono border-r border-b border-slate-200">{p.machine}</td>
                         <td className="py-2 px-2.5 font-medium text-slate-800 truncate max-w-[130px] border-r border-b border-slate-200" title={p.issue}>{p.issue}</td>
@@ -1227,10 +1246,10 @@ export function ExecutiveDashboard({
 
       {/* ─── 5. PENDING CEO CRITICAL REQUISITIONS DESK (EXECUTIVE AUTHORITY) ── */}
       {ceoPendingReqs.length > 0 && (
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-purple-200 shadow-sm space-y-4">
-          <div className="flex items-center justify-between pb-3 border-purple-100 border-b">
+        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-indigo-200 shadow-xs space-y-4">
+          <div className="flex items-center justify-between pb-3 border-indigo-100 border-b">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-purple-600 text-white flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center">
                 <Crown className="w-5 h-5" />
               </div>
               <div>
@@ -1245,7 +1264,7 @@ export function ExecutiveDashboard({
             <button
               type="button"
               onClick={() => router.push('/dashboard/messages')}
-              className="text-xs font-bold text-purple-700 hover:text-purple-900 flex items-center gap-1 cursor-pointer"
+              className="text-xs font-bold text-indigo-700 hover:text-indigo-900 flex items-center gap-1 cursor-pointer"
             >
               <span>Open Approvals Desk</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1256,7 +1275,7 @@ export function ExecutiveDashboard({
             {ceoPendingReqs.map((r) => (
               <div
                 key={r.id}
-                className="p-4 bg-purple-50/50 rounded-2xl border border-purple-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="p-4 bg-indigo-50/50 rounded-2xl border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -1264,7 +1283,7 @@ export function ExecutiveDashboard({
                     <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 uppercase">
                       {r.urgency}
                     </span>
-                    <span className="text-xs font-semibold text-purple-900 font-mono">
+                    <span className="text-xs font-semibold text-indigo-900 font-mono">
                       {formatMoney(r.estimatedCost || 0)}
                     </span>
                   </div>
@@ -1287,7 +1306,7 @@ export function ExecutiveDashboard({
                   <button
                     type="button"
                     onClick={() => handleApprove(r.id)}
-                    className="px-4 py-1.5 rounded-xl text-xs font-bold bg-purple-600 hover:bg-purple-700 text-white transition shadow-sm cursor-pointer"
+                    className="px-4 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs cursor-pointer"
                   >
                     Approve
                   </button>
@@ -1300,22 +1319,22 @@ export function ExecutiveDashboard({
 
       {/* ─── 6. MODAL: MACHINE REPLACEMENT CAPEX PROPOSAL REVIEW ───────── */}
       {selectedReplacement && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-teal-600 text-white flex items-center justify-center font-bold">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center font-bold">
                   <RefreshCw className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold">Machine Replacement Proposal</h4>
-                  <p className="text-[10px] text-slate-400">Executive Capex Authorization</p>
+                  <h4 className="text-sm font-bold text-slate-900">Machine Replacement Proposal</h4>
+                  <p className="text-[10px] text-slate-500">Executive Capex Authorization</p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedReplacement(null)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition cursor-pointer"
+                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 p-1.5 rounded-xl transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1345,7 +1364,7 @@ export function ExecutiveDashboard({
                 </div>
               </div>
 
-              <div className="p-3 bg-teal-50 rounded-xl border border-teal-200 text-teal-900 text-[11px] leading-relaxed">
+              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-emerald-900 text-[11px] leading-relaxed">
                 <strong>Executive Return on Investment (ROI):</strong> Replacing this asset will eliminate chronic downtime, protect plant delivery commitments, and reduce recurring spare consumption.
               </div>
 
@@ -1360,7 +1379,7 @@ export function ExecutiveDashboard({
                 <button
                   type="button"
                   onClick={() => showToast('Replacement approval is not connected to the procurement workflow.', 'info')}
-                  className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-bold shadow-md shadow-teal-600/20 transition cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-xs transition cursor-pointer flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
                   <span>Sanction Capex Purchase</span>

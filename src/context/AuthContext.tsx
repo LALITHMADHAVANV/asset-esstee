@@ -7,8 +7,10 @@ export const ROLE_PASSWORDS: Record<UserRole, string> = {
   CEO: 'ceo123',
   ADMIN: 'admin123',
   ASSET_MANAGER: 'admin123',
+  HEAD_MECHANIC_MANAGER: 'admin123',
   SENIOR_MECHANIC: 'senior123',
   MECHANIC: 'mechanic123',
+  SERVICE_MECHANIC: 'mechanic123',
   SENIOR_ELECTRICIAN: 'senior123',
   ELECTRICIAN: 'electrician123',
   STORE_PERSON: 'stores123',
@@ -36,6 +38,8 @@ function resolveUserTitle(role: UserRole, companyName: string = 'Company'): stri
     case 'ADMIN':
     case 'ASSET_MANAGER':
       return 'Plant Administrator & Asset Director';
+    case 'HEAD_MECHANIC_MANAGER':
+      return 'Head Mechanic Manager';
     case 'SENIOR_MECHANIC':
       return 'Senior Sewing Master Mechanic';
     case 'SENIOR_ELECTRICIAN':
@@ -44,6 +48,8 @@ function resolveUserTitle(role: UserRole, companyName: string = 'Company'): stri
       return 'Industrial Plant Electrician';
     case 'STORE_PERSON':
       return 'Tool Crib & Store In-Charge';
+    case 'SERVICE_MECHANIC':
+      return 'Service Mechanic';
     case 'MECHANIC':
       return 'Line Sewing Mechanic';
     default:

@@ -1167,8 +1167,8 @@ export default function AllowancePage() {
         subtitle: 'Direct-Drive Lockstitch (SNLS/DNLS)',
         count: machineItems.filter((i) => i.machineSubtype === 'SINGLE_NEEDLE').length,
         icon: Cog,
-        colorBg: 'bg-blue-50 text-blue-700 border-blue-200',
-        activeBorder: 'border-blue-600 bg-blue-50/80 ring-2 ring-blue-500/30',
+        colorBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        activeBorder: 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-500/30',
       },
       {
         id: 'SPECIAL_ELECTRONIC' as MachineSubtype,
@@ -1176,8 +1176,8 @@ export default function AllowancePage() {
         subtitle: 'Electronic Indexer & Button Stitch',
         count: machineItems.filter((i) => i.machineSubtype === 'SPECIAL_ELECTRONIC').length,
         icon: Cpu,
-        colorBg: 'bg-violet-50 text-violet-700 border-violet-200',
-        activeBorder: 'border-violet-600 bg-violet-50/80 ring-2 ring-violet-500/30',
+        colorBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        activeBorder: 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-500/30',
       },
       {
         id: 'CUTTING_PRESSING' as MachineSubtype,
@@ -1185,8 +1185,8 @@ export default function AllowancePage() {
         subtitle: 'Straight Knife & Collar Fusing',
         count: machineItems.filter((i) => i.machineSubtype === 'CUTTING_PRESSING').length,
         icon: Scissors,
-        colorBg: 'bg-purple-50 text-purple-700 border-purple-200',
-        activeBorder: 'border-purple-600 bg-purple-50/80 ring-2 ring-purple-500/30',
+        colorBg: 'bg-amber-50 text-amber-700 border-amber-200',
+        activeBorder: 'border-amber-600 bg-amber-50/80 ring-2 ring-amber-500/30',
       },
     ];
   }, [allItems]);
@@ -1212,8 +1212,8 @@ export default function AllowancePage() {
           (i) => i.furnitureSubtype === 'CHAIR' || i.furnitureSubtype === 'OPERATOR_CHAIR'
         ).length,
         icon: Armchair,
-        colorBg: 'bg-orange-50 text-orange-700 border-orange-200',
-        activeBorder: 'border-orange-600 bg-orange-50/80 ring-2 ring-orange-500/30',
+        colorBg: 'bg-amber-50 text-amber-700 border-amber-200',
+        activeBorder: 'border-amber-600 bg-amber-50/80 ring-2 ring-amber-500/30',
       },
       {
         id: 'OPERATOR_CHAIR' as FurnitureSubtype,
@@ -1259,8 +1259,8 @@ export default function AllowancePage() {
         subtitle: 'Split & Ductable Cooling Units',
         count: utlItems.filter((i) => i.utilitySubtype === 'AC').length,
         icon: AirVent,
-        colorBg: 'bg-cyan-50 text-cyan-700 border-cyan-200',
-        activeBorder: 'border-cyan-600 bg-cyan-50/80 ring-2 ring-cyan-500/30',
+        colorBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        activeBorder: 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-500/30',
       },
       {
         id: 'FAN' as UtilitySubtype,
@@ -1268,8 +1268,8 @@ export default function AllowancePage() {
         subtitle: 'Industrial Pedestal & Exhaust Blowers',
         count: utlItems.filter((i) => i.utilitySubtype === 'FAN').length,
         icon: Fan,
-        colorBg: 'bg-teal-50 text-teal-700 border-teal-200',
-        activeBorder: 'border-teal-600 bg-teal-50/80 ring-2 ring-teal-500/30',
+        colorBg: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        activeBorder: 'border-emerald-600 bg-emerald-50/80 ring-2 ring-emerald-500/30',
       },
       {
         id: 'LIGHT' as UtilitySubtype,
@@ -1286,8 +1286,8 @@ export default function AllowancePage() {
         subtitle: 'CCTV Dome & Bullet Surveillance',
         count: utlItems.filter((i) => i.utilitySubtype === 'CAMERA').length,
         icon: Camera,
-        colorBg: 'bg-blue-50 text-blue-700 border-blue-200',
-        activeBorder: 'border-blue-600 bg-blue-50/80 ring-2 ring-blue-500/30',
+        colorBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        activeBorder: 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-500/30',
       },
     ];
   }, [allItems]);
@@ -1320,8 +1320,8 @@ export default function AllowancePage() {
         subtitle: 'Mini Trucks & Cargo Tempos',
         count: vehItems.filter((i) => i.vehicleSubtype === 'TEMPO').length,
         icon: Truck,
-        colorBg: 'bg-orange-50 text-orange-700 border-orange-200',
-        activeBorder: 'border-orange-600 bg-orange-50/80 ring-2 ring-orange-500/30',
+        colorBg: 'bg-amber-50 text-amber-700 border-amber-200',
+        activeBorder: 'border-amber-600 bg-amber-50/80 ring-2 ring-amber-500/30',
       },
       {
         id: 'LORRY' as VehicleSubtype,
@@ -1329,8 +1329,8 @@ export default function AllowancePage() {
         subtitle: 'Heavy Goods & Freight Lorries',
         count: vehItems.filter((i) => i.vehicleSubtype === 'LORRY').length,
         icon: Truck,
-        colorBg: 'bg-violet-50 text-violet-700 border-violet-200',
-        activeBorder: 'border-violet-600 bg-violet-50/80 ring-2 ring-violet-500/30',
+        colorBg: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+        activeBorder: 'border-indigo-600 bg-indigo-50/80 ring-2 ring-indigo-500/30',
       },
       {
         id: 'BUS' as VehicleSubtype,
@@ -1921,9 +1921,9 @@ export default function AllowancePage() {
       icon: Zap,
       count: categoryCounts.UTILITY,
       totalAllowance: categoryAllowanceTotals.UTILITY.totalAllowance,
-      colorBadge: 'bg-teal-50 text-teal-700 border-teal-200',
-      activeRing: 'border-teal-600 bg-teal-50/50 ring-2 ring-teal-500/20 shadow-md',
-      tagColor: 'text-teal-600',
+      colorBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      activeRing: 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-500/20 shadow-md',
+      tagColor: 'text-emerald-600',
       isExpandable: true,
       isOpen: activeDrawer === 'UTILITY',
     },
@@ -2411,7 +2411,7 @@ export default function AllowancePage() {
                     setSelectedChairType(e.target.value as ChairSpecificType);
                     setSelectedFurnitureSubtype('CHAIR');
                   }}
-                  className="h-7 text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2 text-slate-800 font-semibold focus:ring-1 focus:ring-orange-500 focus:bg-white outline-none cursor-pointer"
+                  className="h-7 text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2 text-slate-800 font-semibold focus:ring-1 focus:ring-amber-500 focus:bg-white outline-none cursor-pointer"
                 >
                   <option value="ALL">All Chair Types</option>
                   <option value="OPERATOR_CHAIR">Operator Chair (Swivel)</option>
@@ -2422,7 +2422,7 @@ export default function AllowancePage() {
                   <button
                     type="button"
                     onClick={() => setSelectedChairType('ALL')}
-                    className="text-[10px] text-orange-700 hover:underline font-bold shrink-0 cursor-pointer"
+                    className="text-[10px] text-amber-700 hover:underline font-bold shrink-0 cursor-pointer"
                   >
                     Reset
                   </button>
@@ -2434,7 +2434,7 @@ export default function AllowancePage() {
                     value={chairSearchQuery}
                     onChange={(e) => setChairSearchQuery(e.target.value)}
                     placeholder="Search chairs..."
-                    className="w-full h-7 pl-6 pr-5 text-[11px] bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:ring-1 focus:ring-orange-500 focus:bg-white outline-none"
+                    className="w-full h-7 pl-6 pr-5 text-[11px] bg-slate-50 border border-slate-200 rounded-lg text-slate-800 font-medium focus:ring-1 focus:ring-amber-500 focus:bg-white outline-none"
                   />
                   {chairSearchQuery && (
                     <button
@@ -2479,10 +2479,10 @@ export default function AllowancePage() {
 
       {/* 2C. Interactive "Hover Down" Drawer for Electrical Utilities (AC, Fan, Light, Camera) */}
       {activeDrawer === 'UTILITY' && (
-        <div className="bg-slate-50 border border-teal-200 rounded-xl p-2.5 shadow-xs space-y-2 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="bg-slate-50 border border-emerald-200 rounded-xl p-2.5 shadow-xs space-y-2 animate-in fade-in slide-in-from-top-2 duration-200">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1.5 border-b border-slate-200/80">
             <div className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse"></span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               <h4 className="text-xs font-bold text-slate-900">
                 Types of Electrical Utilities ({categoryCounts.UTILITY} Total Units)
               </h4>
@@ -2497,7 +2497,7 @@ export default function AllowancePage() {
                 <button
                   type="button"
                   onClick={() => setSelectedUtilitySubtype('ALL')}
-                  className="px-2 py-0.5 text-[10px] font-bold text-teal-700 bg-teal-100/70 hover:bg-teal-200 rounded-md transition cursor-pointer flex items-center gap-1"
+                  className="px-2 py-0.5 text-[10px] font-bold text-emerald-700 bg-emerald-100/70 hover:bg-emerald-200 rounded-md transition cursor-pointer flex items-center gap-1"
                 >
                   <X className="w-3 h-3" />
                   <span>Show All Utilities</span>
@@ -2552,7 +2552,7 @@ export default function AllowancePage() {
                     <span
                       className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
                         isSubActive
-                          ? 'bg-teal-600 text-white'
+                          ? 'bg-emerald-600 text-white'
                           : 'bg-slate-100 text-slate-600'
                       }`}
                     >
@@ -2714,8 +2714,8 @@ export default function AllowancePage() {
               </div>
 
               {/* Predicted Prev chip */}
-              <div className="hidden 2xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-purple-50 border border-purple-200 text-purple-900 text-[11px] font-semibold">
-                <Sparkles className="w-3 h-3 text-purple-500" />
+              <div className="hidden 2xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold">
+                <Sparkles className="w-3 h-3 text-amber-500" />
                 <span>Predicted:</span>
                 <span className="font-mono font-bold">
                   ₹{filteredCostTotals.predictedPreventiveCost.toLocaleString('en-IN')}
@@ -2950,10 +2950,10 @@ export default function AllowancePage() {
                     return (
                       <tr
                         key={item.id}
-                        className="hover:bg-blue-50/60 transition-colors duration-100 even:bg-slate-50/40 group"
+                        className="hover:bg-indigo-50/60 transition-colors duration-100 even:bg-slate-50/40 group"
                       >
                         {/* 1. S.No */}
-                        <td className="py-2 px-3 text-center font-mono font-semibold text-slate-500 bg-slate-50/80 group-hover:bg-blue-50/60 border-r border-b border-slate-200 select-none">
+                        <td className="py-2 px-3 text-center font-mono font-semibold text-slate-500 bg-slate-50/80 group-hover:bg-indigo-50/60 border-r border-b border-slate-200 select-none">
                           {idx + 1}
                         </td>
 
@@ -3019,8 +3019,8 @@ export default function AllowancePage() {
 
                         {/* 8. Predicted Preventive Cost */}
                         <td className="py-2 px-3 text-right border-b border-slate-200 tabular-nums">
-                          <span className="inline-flex items-center gap-1 font-mono font-bold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-lg border border-purple-200 text-[11px] shadow-2xs">
-                            <Sparkles className="w-3 h-3 text-purple-500 shrink-0" />
+                          <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-lg border border-amber-200 text-[11px] shadow-2xs">
+                            <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
                             <span>₹{(item.predictedPreventiveCost || 0).toLocaleString('en-IN')}</span>
                           </span>
                         </td>
@@ -3120,9 +3120,9 @@ export default function AllowancePage() {
                               return (
                                 <tr
                                   key={item.id}
-                                  className="hover:bg-blue-50/60 transition-colors duration-100 even:bg-slate-50/40 group"
+                                  className="hover:bg-indigo-50/60 transition-colors duration-100 even:bg-slate-50/40 group"
                                 >
-                                  <td className="py-2 px-3 text-center font-mono font-semibold text-slate-500 bg-slate-50/80 group-hover:bg-blue-50/60 border-r border-b border-slate-200 select-none">
+                                  <td className="py-2 px-3 text-center font-mono font-semibold text-slate-500 bg-slate-50/80 group-hover:bg-indigo-50/60 border-r border-b border-slate-200 select-none">
                                     {idx + 1}
                                   </td>
                                   <td className="py-2 px-3.5 border-r border-b border-slate-200">
@@ -3174,8 +3174,8 @@ export default function AllowancePage() {
                                     </span>
                                   </td>
                                   <td className="py-2 px-3 text-right border-b border-slate-200 tabular-nums">
-                                    <span className="inline-flex items-center gap-1 font-mono font-bold text-purple-700 bg-purple-50 px-2.5 py-0.5 rounded-lg border border-purple-200 text-[11px] shadow-2xs">
-                                      <Sparkles className="w-3 h-3 text-purple-500 shrink-0" />
+                                    <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-lg border border-amber-200 text-[11px] shadow-2xs">
+                                      <Sparkles className="w-3 h-3 text-amber-500 shrink-0" />
                                       <span>₹{(item.predictedPreventiveCost || 0).toLocaleString('en-IN')}</span>
                                     </span>
                                   </td>

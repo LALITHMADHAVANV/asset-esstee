@@ -489,7 +489,7 @@ export default function MechanicRosterPage() {
   });
 
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-800 p-6 md:p-8">
+    <div className="space-y-5 pb-12">
       {viewMode === 'ACTIONS' ? (
         <>
           {/* ─── Top Filter Tabs & View Switcher Bar ─── */}
@@ -499,7 +499,7 @@ export default function MechanicRosterPage() {
                 onClick={() => setActiveTab('ALL')}
                 className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer shrink-0 ${
                   activeTab === 'ALL'
-                    ? 'bg-[#00897b] text-white shadow-xs'
+                    ? 'bg-emerald-600 text-white shadow-xs'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
@@ -516,7 +516,7 @@ export default function MechanicRosterPage() {
                     onClick={() => setActiveTab(name)}
                     className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer shrink-0 ${
                       activeTab === name
-                        ? 'bg-[#00897b] text-white shadow-xs'
+                        ? 'bg-emerald-600 text-white shadow-xs'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                     }`}
                   >
@@ -529,7 +529,7 @@ export default function MechanicRosterPage() {
                 onClick={() => setActiveTab('OVERDUE')}
                 className={`px-4 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer shrink-0 ${
                   activeTab === 'OVERDUE'
-                    ? 'bg-[#00897b] text-white shadow-xs'
+                    ? 'bg-emerald-600 text-white shadow-xs'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
@@ -686,7 +686,7 @@ export default function MechanicRosterPage() {
                       {/* Top Line: Badge, Reference, In-charge, Target, Urgency */}
                       <div className="flex flex-wrap items-center gap-2.5 text-xs">
                         {/* Red Overdue Badge */}
-                        <span className="bg-[#fee2e2] text-[#b91c1c] font-bold text-[11px] px-2.5 py-0.5 rounded-md">
+                        <span className="bg-rose-100 text-rose-800 font-bold text-[11px] px-2.5 py-0.5 rounded-md">
                           {item.tag}
                         </span>
 
@@ -723,7 +723,7 @@ export default function MechanicRosterPage() {
                         <span className="font-bold text-slate-900 text-sm">
                           Stage: {item.stageName}
                         </span>
-                        <span className="bg-[#eff6ff] text-[#2563eb] font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
+                        <span className="bg-indigo-50 text-indigo-700 font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
                           {item.statusBadge}
                         </span>
                         <span className="text-slate-400 font-normal">· {item.stageSubtitle}</span>
@@ -754,7 +754,7 @@ export default function MechanicRosterPage() {
                       {/* Complete Button (Teal / Emerald) */}
                       <button
                         onClick={() => handleCompleteAction(item)}
-                        className="px-5 py-2 bg-[#00897b] hover:bg-[#00796b] text-white font-bold text-xs rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
+                        className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-2xs hover:shadow-xs transition cursor-pointer"
                       >
                         Complete
                       </button>
@@ -826,7 +826,7 @@ export default function MechanicRosterPage() {
 
               <button
                 onClick={() => window.print()}
-                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 shadow-xs cursor-pointer"
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition flex items-center gap-2 shadow-xs cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
                 <span>Print Duty Sheet</span>
@@ -953,7 +953,7 @@ export default function MechanicRosterPage() {
                 <button
                   type="button"
                   onClick={handleSubmitReschedule}
-                  className="px-5 py-2 bg-[#00897b] hover:bg-[#00796b] text-white text-xs font-bold rounded-xl transition shadow-2xs"
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl transition shadow-2xs"
                 >
                   Submit Request
                 </button>

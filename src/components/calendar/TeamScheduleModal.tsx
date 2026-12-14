@@ -432,16 +432,16 @@ export function TeamScheduleModal({
               </div>
             </div>
 
-            <div className="bg-white p-3.5 rounded-2xl border border-blue-200 shadow-2xs flex items-center justify-between bg-blue-50/20">
+            <div className="bg-white p-3.5 rounded-2xl border border-indigo-200 shadow-2xs flex items-center justify-between bg-indigo-50/20">
               <div>
-                <div className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">
+                <div className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">
                   Scheduled PPMs
                 </div>
-                <div className="text-xl font-extrabold text-blue-700 mt-0.5">
+                <div className="text-xl font-extrabold font-mono text-indigo-700 mt-0.5">
                   {dayPpms.length} Overhauls
                 </div>
               </div>
-              <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
+              <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
                 <ShieldCheck className="w-4 h-4" />
               </div>
             </div>
@@ -585,7 +585,7 @@ export function TeamScheduleModal({
                                           isDone
                                             ? 'bg-emerald-100 text-emerald-800'
                                             : t.status === 'ASSIGNED'
-                                            ? 'bg-violet-100 text-violet-800 border border-violet-200'
+                                            ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
                                             : isCrit
                                             ? 'bg-rose-100 text-rose-800'
                                             : 'bg-amber-100 text-amber-800'
@@ -594,8 +594,8 @@ export function TeamScheduleModal({
                                         {isDone ? 'RESOLVED' : t.status === 'ASSIGNED' ? 'ASSIGNED' : t.urgency} • {t.faultCategory}
                                       </span>
                                       {t.status === 'ASSIGNED' && (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-violet-50 text-violet-700 border border-violet-200">
-                                          <UserCheck className="w-2.5 h-2.5 text-violet-600" />
+                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                          <UserCheck className="w-2.5 h-2.5 text-indigo-600" />
                                           <span>Assigned by {t.assignedBy || (role === 'SENIOR_ELECTRICIAN' ? 'Senior Electrician' : 'Senior Mechanic')}</span>
                                         </span>
                                       )}
@@ -641,7 +641,7 @@ export function TeamScheduleModal({
                                         <span />
                                       )}
                                       {t.assignedBy ? (
-                                        <span className="text-violet-700 font-bold bg-violet-50 px-2 py-0.5 rounded border border-violet-200/70 ml-auto">
+                                        <span className="text-indigo-700 font-bold bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200/70 ml-auto">
                                           Assigned by {t.assignedBy}
                                         </span>
                                       ) : (
@@ -684,13 +684,13 @@ export function TeamScheduleModal({
                             {ppms.map((ppm) => (
                               <div
                                 key={ppm.id}
-                                className="p-3 rounded-xl border border-blue-200 bg-blue-50/40 text-xs space-y-2"
+                                className="p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 text-xs space-y-2"
                               >
                                 <div className="flex items-center justify-between">
-                                  <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-blue-100 text-blue-800">
+                                  <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">
                                     PPM • {ppm.frequency}
                                   </span>
-                                  <span className="text-[10px] text-blue-700 font-bold">
+                                  <span className="text-[10px] text-indigo-700 font-bold">
                                     Every {ppm.intervalDays} Days
                                   </span>
                                 </div>
@@ -746,7 +746,7 @@ export function TeamScheduleModal({
           </div>
           <button
             onClick={onClose}
-            className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
           >
             Close Roster Board
           </button>

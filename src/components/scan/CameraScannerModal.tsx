@@ -28,6 +28,17 @@ export function CameraScannerModal({ isOpen, onClose, onScanSuccess }: CameraSca
       return;
     }
 
+    // Request native Capacitor Camera permission when running inside Android APK
+    const win = window as unknown as {
+      Capacitor?: {
+        isNativePlatform?: () => boolean;
+        Plugins?: { Camera?: { requestPermissions?: () => Promise<unknown> } };
+      };
+    };
+    if (win.Capacitor?.isNativePlatform?.() && win.Capacitor.Plugins?.Camera?.requestPermissions) {
+      win.Capacitor.Plugins.Camera.requestPermissions().catch(() => {});
+    }
+
     // Delay slight tick to allow DOM element to mount
     const timeout = setTimeout(() => {
       try {
@@ -106,8 +117,8 @@ export function CameraScannerModal({ isOpen, onClose, onScanSuccess }: CameraSca
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <div className="bg-slate-50 px-5 py-4 text-slate-800 flex items-center justify-between border-b border-slate-200">
+      <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+        <div className="sticky top-0 z-10 bg-slate-50 px-5 py-4 text-slate-800 flex items-center justify-between border-b border-slate-200">
           <div className="flex items-center space-x-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold shadow-xs">
               <Camera className="w-4 h-4" />

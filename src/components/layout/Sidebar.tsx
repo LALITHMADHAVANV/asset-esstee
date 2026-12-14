@@ -1,12 +1,12 @@
 'use client';
 
 import { textValue } from '@/lib/textValue';
+import { tenantPreferences } from '@/lib/tenantPreferences';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Wrench,
   Boxes,
   History,
   CalendarCheck,
@@ -14,37 +14,32 @@ import {
   LogOut,
   Package,
   PackageCheck,
-  UserPlus,
-  Menu,
   X,
-  ClipboardList,
-  Users,
   LayoutDashboard,
   QrCode,
   IndianRupee,
   PanelLeftClose,
   PanelLeftOpen,
-  CheckCircle2,
   Settings,
   Clock,
   Activity,
-  Bell,
-  Sparkles,
   Award,
-  TrendingUp,
   LayoutGrid,
   ArrowRightLeft,
-  FileText,
+  FileCheck2,
+  UserPlus,
+  TrendingUp,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
-import { normalizeRole } from '@/lib/constants/roles';
+import { canAccessRoute, normalizeRole } from '@/lib/constants/roles';
 import {
   subscribeParts,
   subscribeRepairs,
   subscribeRequisitions,
   subscribePPMSchedules,
 } from '@/lib/services/cmmsService';
+import { GearTrackLogo } from './GearTrackLogo';
 
 interface NavItem {
   label: string;
@@ -52,7 +47,6 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   badge?: number | string | null;
   badgeColor?: string;
-  highlight?: boolean;
 }
 
 interface NavSection {
@@ -60,20 +54,28 @@ interface NavSection {
   items: NavItem[];
 }
 
+const DEPARTMENT_MENU_GROUPS: NavItem[] = [
+  { label: 'Active TNAs', href: '/dashboard/active-tna', icon: Layers },
+  { label: 'Allowance', href: '/dashboard/allowance', icon: IndianRupee },
+  { label: 'Assign Task', href: '/dashboard/assign-task', icon: UserPlus },
+];
+
 export function Sidebar() {
-  const pathname = usePathname();
+  const pathname = usePathname() || '';
   const router = useRouter();
   const { user, role, logout } = useAuth();
-  const { isNavHidden, showNav, hideNav, isMobileOpen, setIsMobileOpen, closeMobileNav } = useNav();
+  const { isNavHidden, showNav, hideNav, isMobileOpen, closeMobileNav } = useNav();
 
   const [lowStockCount, setLowStockCount] = useState<number>(0);
   const [pendingTicketsCount, setPendingTicketsCount] = useState<number>(0);
   const [pendingPpmCount, setPendingPpmCount] = useState<number>(0);
   const [activeInChargesCount, setActiveInChargesCount] = useState<number>(0);
   const [pendingStoreCount, setPendingStoreCount] = useState<number>(0);
-  const [unattendedBreachCount, setUnattendedBreachCount] = useState<number>(0);
 
-  const companySlug = textValue((user?.companySlug || 'esstee')).toLowerCase();
+  const [departmentNavigation, setDepartmentNavigation] = useState<Record<string, boolean>>({});
+  const [userNavigation, setUserNavigation] = useState<Record<string, boolean>>({});
+
+  const companySlug = textValue(user?.companySlug || 'esstee').toLowerCase();
 
   const handleSignOut = async () => {
     await logout();
@@ -81,47 +83,51 @@ export function Sidebar() {
   };
 
   useEffect(() => {
+    const readNavPrefs = () => {
+      try {
+        const deptRaw = tenantPreferences.getItem('cmms_department_navigation');
+        const userRaw = tenantPreferences.getItem('cmms_user_navigation');
+        setDepartmentNavigation({
+          ...(deptRaw ? JSON.parse(deptRaw) : {}),
+          ...(user?.departmentNavigation || {}),
+        });
+        setUserNavigation({
+          ...(userRaw ? JSON.parse(userRaw) : {}),
+          ...(user?.userNavigation || {}),
+        });
+      } catch {
+        setDepartmentNavigation(user?.departmentNavigation || {});
+        setUserNavigation(user?.userNavigation || {});
+      }
+    };
+    readNavPrefs();
+    window.addEventListener('storage', readNavPrefs);
+    return () => window.removeEventListener('storage', readNavPrefs);
+  }, [user?.departmentNavigation, user?.userNavigation]);
+
+  useEffect(() => {
     const unsubParts = subscribeParts((parts) => {
-      const low = parts.filter((p) => p.stock <= p.minStock).length;
-      setLowStockCount(low);
+      setLowStockCount(parts.filter((p) => p.stock <= p.minStock).length);
     });
 
     const unsubRepairs = subscribeRepairs((repairs) => {
-      const pendingTickets = repairs.filter((r) => r.status !== 'COMPLETED');
+      const pendingTickets = repairs.filter((r) => r.status !== 'COMPLETED' && r.status !== 'REJECTED');
       setPendingTicketsCount(pendingTickets.length);
 
-      // Check unattended breakdown issues > 5 mins
-      const now = Date.now();
-      const unattended = pendingTickets.filter((r) => {
-        const hasAttendant = Boolean(
-          r.attendedBy &&
-          textValue(r.attendedBy).trim() !== '' &&
-          textValue(r.attendedBy).toLowerCase() !== 'unassigned'
-        );
-        const elapsedMin = r.reportedAt ? (now - new Date(r.reportedAt).getTime()) / 60000 : 0;
-        return !hasAttendant && elapsedMin >= 5;
-      }).length;
-      setUnattendedBreachCount(unattended);
-
-      // Unique process in-charges currently attending to breakdown issues
       const activeInCharges = new Set(
         pendingTickets
-          .map((r) => r.attendedBy || (r as any).assignedTo)
-          .filter((n) => Boolean(n && n.trim()))
+          .map((r) => r.attendedBy || (r as unknown as { assignedTo?: string }).assignedTo)
+          .filter((n): n is string => Boolean(n && n.trim()))
       );
       setActiveInChargesCount(activeInCharges.size);
     });
 
     const unsubPpm = subscribePPMSchedules((ppms) => {
-      const pendingPpm = ppms.filter((p) => p.status !== 'COMPLETED').length;
-      setPendingPpmCount(pendingPpm);
+      setPendingPpmCount(ppms.filter((p) => p.status !== 'COMPLETED').length);
     });
 
     const unsubReqs = subscribeRequisitions((reqs) => {
-      const storePending = reqs.filter(
-        (r) => r.status !== 'FULFILLED' && r.status !== 'REJECTED'
-      ).length;
-      setPendingStoreCount(storePending);
+      setPendingStoreCount(reqs.filter((r) => r.status !== 'FULFILLED' && r.status !== 'REJECTED').length);
     });
 
     return () => {
@@ -132,90 +138,82 @@ export function Sidebar() {
     };
   }, []);
 
-  // Close mobile sidebar on route change
   useEffect(() => {
     closeMobileNav();
   }, [pathname, closeMobileNav]);
 
-  const currentRole = useMemo(() => {
-    return normalizeRole(user?.role || role);
-  }, [user?.role, role]);
+  const currentRole = useMemo(() => normalizeRole(user?.role || role), [user?.role, role]);
 
-  // Dynamic day of week and greeting (e.g. "Happy Thursday, Administrator!")
   const todayGreeting = useMemo(() => {
     try {
       const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(new Date());
-      const displayName =
-        currentRole === 'ADMIN' || currentRole === 'ASSET_MANAGER'
+      const username =
+        user?.name ||
+        user?.username ||
+        (currentRole === 'ADMIN'
           ? 'Administrator'
           : currentRole === 'CEO'
             ? 'Executive Director'
-            : currentRole === 'STORE_PERSON'
-              ? 'Store In-Charge'
-              : currentRole === 'SENIOR_MECHANIC' || currentRole === 'SENIOR_ELECTRICIAN'
-                ? 'Supervisor'
-                : user?.name?.split(' ')[0] || 'Technician';
-      return `Happy ${dayName}, ${displayName}!`;
+            : 'Technician');
+      return `Happy ${dayName}, ${username}!`;
     } catch {
-      return 'Happy Day, Operations Team!';
+      return `Happy Day, ${user?.name || 'Operations'}!`;
     }
   }, [currentRole, user]);
 
-  // Grouped Navigation Sections separated based on credentials
   const navSections: NavSection[] = useMemo(() => {
     const buildSections = (): NavSection[] => {
-      // 1. CEO / Executive Directorate
-      if (currentRole === 'CEO') {
+      // 1. ADMIN / ASSET_MANAGER / HEAD_MECHANIC_MANAGER
+      if (
+        currentRole === 'ADMIN' ||
+        currentRole === 'ASSET_MANAGER' ||
+        currentRole === 'HEAD_MECHANIC_MANAGER'
+      ) {
+        const isAssetManager = currentRole === 'ASSET_MANAGER';
         return [
           {
             items: [
+              { label: 'Admin Dashboard', href: '/dashboard', icon: TrendingUp },
+              { label: 'Team Overview', href: '/dashboard/calendar', icon: LayoutGrid },
+              isAssetManager
+                ? {
+                    label: 'Process In-Charges',
+                    href: '/dashboard/mechanic-roster',
+                    icon: Activity,
+                    badge: activeInChargesCount > 0 ? activeInChargesCount : null,
+                    badgeColor: 'bg-indigo-100 text-indigo-700',
+                  }
+                : {
+                    label: 'Unit Relocation Requests',
+                    href: '/dashboard/relocation-requests',
+                    icon: ArrowRightLeft,
+                  },
+              ...(currentRole === 'ADMIN' || currentRole === 'ASSET_MANAGER'
+                ? [{ label: 'Quotation Approvals', href: '/dashboard/quotation-approvals', icon: FileCheck2 }]
+                : []),
               {
-                label: 'Executive Overview',
-                href: '/dashboard',
-                icon: LayoutDashboard,
-              },
-              {
-                label: 'Quotation Approvals',
-                href: '/dashboard/quotation-approvals',
-                icon: FileText,
-              },
-              {
-                label: 'Notifications',
-                href: '/dashboard/messages',
-                icon: Bell,
-                badge: unattendedBreachCount > 0 ? unattendedBreachCount : null,
-                badgeColor: unattendedBreachCount > 0 ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-100 text-slate-600',
+                label: 'PPM Scheduler',
+                href: '/dashboard/ppm-scheduler',
+                icon: CalendarCheck,
+                badge: pendingPpmCount > 0 ? pendingPpmCount : null,
+                badgeColor: 'bg-amber-100 text-amber-800',
               },
             ],
           },
           {
-            title: 'PLANT AUDIT',
+            title: 'TNA',
+            items: [{ label: 'T&A', href: '/dashboard/history', icon: History }],
+          },
+          {
+            title: 'Asset Management',
             items: [
-              {
-                label: 'Equipment Fleet',
-                href: '/dashboard/asset-types',
-                icon: Boxes,
-              },
-              {
-                label: 'Audit History',
-                href: '/dashboard/history',
-                icon: History,
-              },
+              { label: 'Asset', href: '/dashboard/asset-types', icon: Boxes },
+              { label: 'Asset Registration', href: '/dashboard/machines', icon: QrCode },
             ],
           },
-        ];
-      }
-
-      // 2. STORE_PERSON (Tool Crib & Central Stores)
-      if (currentRole === 'STORE_PERSON') {
-        return [
           {
+            title: 'STORE & SPARES',
             items: [
-              {
-                label: 'Store Overview',
-                href: '/dashboard',
-                icon: LayoutDashboard,
-              },
               {
                 label: 'Mechanic Indents',
                 href: '/dashboard/store-inbox',
@@ -224,11 +222,105 @@ export function Sidebar() {
                 badgeColor: 'bg-rose-500 text-white animate-pulse',
               },
               {
-                label: 'Notifications',
-                href: '/dashboard/messages',
-                icon: Bell,
-                badge: unattendedBreachCount > 0 ? unattendedBreachCount : null,
-                badgeColor: unattendedBreachCount > 0 ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-100 text-slate-600',
+                label: 'Stock Maintenance',
+                href: '/dashboard/inventory',
+                icon: Package,
+                badge: lowStockCount > 0 ? lowStockCount : null,
+                badgeColor: 'bg-amber-100 text-amber-800',
+              },
+            ],
+          },
+          {
+            title: 'PEOPLE',
+            items: [
+              { label: 'Department KPI', href: '/dashboard/kpi', icon: Award },
+              { label: 'Settings', href: '/dashboard/settings', icon: Settings },
+            ],
+          },
+        ];
+      }
+
+      // 2. SENIOR_MECHANIC & SENIOR_ELECTRICIAN
+      if (currentRole === 'SENIOR_MECHANIC' || currentRole === 'SENIOR_ELECTRICIAN') {
+        return [
+          {
+            items: [
+              { label: 'Supervisor Desk', href: '/dashboard', icon: TrendingUp },
+              { label: 'Team Overview', href: '/dashboard/calendar', icon: LayoutGrid },
+              {
+                label: 'Process In-Charges',
+                href: '/dashboard/mechanic-roster',
+                icon: Activity,
+                badge: activeInChargesCount > 0 ? activeInChargesCount : null,
+                badgeColor: 'bg-indigo-100 text-indigo-700',
+              },
+              {
+                label: 'PPM Scheduler',
+                href: '/dashboard/ppm-scheduler',
+                icon: CalendarCheck,
+                badge: pendingPpmCount > 0 ? pendingPpmCount : null,
+                badgeColor: 'bg-amber-100 text-amber-800',
+              },
+            ],
+          },
+          {
+            title: 'EQUIPMENT & SPARES',
+            items: [
+              { label: 'Equipment Fleet', href: '/dashboard/asset-types', icon: Boxes },
+              {
+                label: 'Stock Maintenance',
+                href: '/dashboard/inventory',
+                icon: Package,
+                badge: lowStockCount > 0 ? lowStockCount : null,
+                badgeColor: 'bg-amber-100 text-amber-800',
+              },
+              { label: 'T&A', href: '/dashboard/history', icon: History },
+            ],
+          },
+        ];
+      }
+
+      // 3. MECHANIC, SERVICE_MECHANIC & ELECTRICIAN
+      if (
+        currentRole === 'MECHANIC' ||
+        currentRole === 'SERVICE_MECHANIC' ||
+        currentRole === 'ELECTRICIAN'
+      ) {
+        return [
+          {
+            items: [
+              { label: 'My Floor Overview', href: '/dashboard', icon: LayoutDashboard },
+              {
+                label: 'Pending Tasks',
+                href: '/dashboard/calendar',
+                icon: Clock,
+                badge: pendingTicketsCount > 0 ? pendingTicketsCount : null,
+                badgeColor: 'bg-rose-500 text-white',
+              },
+            ],
+          },
+          {
+            title: 'FLOOR ACTIONS',
+            items: [
+              { label: 'Part Indents', href: '/dashboard/inventory', icon: Package },
+              { label: 'T&A', href: '/dashboard/history', icon: History },
+            ],
+          },
+        ];
+      }
+
+      // 4. STORE_PERSON
+      if (currentRole === 'STORE_PERSON') {
+        return [
+          {
+            items: [
+              { label: 'Store Overview', href: '/dashboard', icon: LayoutDashboard },
+              {
+                label: 'Mechanic Indents',
+                href: '/dashboard/store-inbox',
+                icon: PackageCheck,
+                badge: pendingStoreCount > 0 ? pendingStoreCount : null,
+                badgeColor: 'bg-rose-500 text-white animate-pulse',
               },
             ],
           },
@@ -242,362 +334,169 @@ export function Sidebar() {
                 badge: lowStockCount > 0 ? lowStockCount : null,
                 badgeColor: 'bg-amber-100 text-amber-800',
               },
-              {
-                label: 'Equipment Ledger',
-                href: '/dashboard/asset-types',
-                icon: Boxes,
-              },
-              {
-                label: 'Dispatch History',
-                href: '/dashboard/history',
-                icon: History,
-              },
+              { label: 'Equipment Ledger', href: '/dashboard/asset-types', icon: Boxes },
+              { label: 'T&A', href: '/dashboard/history', icon: History },
             ],
           },
         ];
       }
 
-      // 3. MECHANIC & ELECTRICIAN (Floor Technicians)
-      if (currentRole === 'MECHANIC' || currentRole === 'ELECTRICIAN') {
-        return [
-          {
-            items: [
-              {
-                label: 'My Floor Overview',
-                href: '/dashboard',
-                icon: LayoutDashboard,
-              },
-              {
-                label: 'Pending Tasks',
-                href: '/dashboard/calendar',
-                icon: Clock,
-                badge: pendingTicketsCount > 0 ? pendingTicketsCount : null,
-                badgeColor: 'bg-slate-100 text-slate-700',
-              },
-              {
-                label: 'Notifications',
-                href: '/dashboard/messages',
-                icon: Bell,
-                badge: unattendedBreachCount > 0 ? unattendedBreachCount : null,
-                badgeColor: unattendedBreachCount > 0 ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-100 text-slate-600',
-              },
-            ],
-          },
-          {
-            title: 'FLOOR ACTIONS',
-            items: [
-              {
-                label: 'Part Indents',
-                href: '/dashboard/inventory',
-                icon: Package,
-              },
-              {
-                label: 'Task History',
-                href: '/dashboard/history',
-                icon: History,
-              },
-            ],
-          },
-        ];
-      }
-
-      // 4. SENIOR_MECHANIC & SENIOR_ELECTRICIAN (Workshop & Floor Supervisors)
-      if (currentRole === 'SENIOR_MECHANIC' || currentRole === 'SENIOR_ELECTRICIAN') {
-        return [
-          {
-            items: [
-              {
-                label: 'Supervisor Desk',
-                href: '/dashboard',
-                icon: TrendingUp,
-              },
-              {
-                label: 'Team Overview',
-                href: '/dashboard/calendar',
-                icon: LayoutGrid,
-              },
-              {
-                label: 'Pending Actions',
-                href: '/dashboard/pending-actions',
-                icon: Clock,
-                badge: (pendingTicketsCount + pendingPpmCount) > 0 ? (pendingTicketsCount + pendingPpmCount) : null,
-                badgeColor: 'bg-emerald-500 text-white',
-              },
-              {
-                label: 'Quotation Request',
-                href: '/dashboard/quotation-requests',
-                icon: FileText,
-              },
-              {
-                label: 'Relocation DC',
-                href: '/dashboard/relocate-dc',
-                icon: ArrowRightLeft,
-              },
-              {
-                label: 'Process In-Charges',
-                href: '/dashboard/mechanic-roster',
-                icon: Activity,
-                badge: activeInChargesCount > 0 ? activeInChargesCount : null,
-                badgeColor: 'bg-slate-100 text-slate-700',
-              },
-              {
-                label: 'PPM Scheduler',
-                href: '/dashboard/ppm-scheduler',
-                icon: CalendarCheck,
-                badge: pendingPpmCount > 0 ? pendingPpmCount : null,
-                badgeColor: 'bg-amber-100 text-amber-800',
-              },
-              {
-                label: 'Notifications',
-                href: '/dashboard/messages',
-                icon: Bell,
-                badge: unattendedBreachCount > 0 ? unattendedBreachCount : null,
-                badgeColor: unattendedBreachCount > 0 ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-100 text-slate-700',
-              },
-            ],
-          },
-          {
-            title: 'EQUIPMENT & SPARES',
-            items: [
-              {
-                label: 'Equipment Fleet',
-                href: '/dashboard/asset-types',
-                icon: Boxes,
-              },
-              {
-                label: 'Stock Maintenance',
-                href: '/dashboard/inventory',
-                icon: Package,
-                badge: lowStockCount > 0 ? lowStockCount : null,
-                badgeColor: 'bg-amber-100 text-amber-800',
-              },
-              {
-                label: 'Work History',
-                href: '/dashboard/history',
-                icon: History,
-              },
-            ],
-          },
-        ];
-      }
-
-      // 5. ADMIN & ASSET_MANAGER (Full Plant Administration)
+      // 5. CEO
       return [
         {
           items: [
-            {
-              label: 'Admin Dashboard',
-              href: '/dashboard',
-              icon: TrendingUp,
-            },
-            {
-              label: 'Team Overview',
-              href: '/dashboard/calendar',
-              icon: LayoutGrid,
-            },
-            {
-              label: 'Pending Actions',
-              href: '/dashboard/pending-actions',
-              icon: Clock,
-              badge: (pendingTicketsCount + pendingPpmCount) > 0 ? (pendingTicketsCount + pendingPpmCount) : null,
-              badgeColor: 'bg-emerald-500 text-white',
-            },
-            {
-              label: 'Quotation Approvals',
-              href: '/dashboard/quotation-approvals',
-              icon: FileText,
-            },
-            {
-              label: 'Process In-Charges',
-              href: '/dashboard/mechanic-roster',
-              icon: Activity,
-              badge: activeInChargesCount > 0 ? activeInChargesCount : null,
-              badgeColor: 'bg-slate-100 text-slate-700',
-            },
-            {
-              label: 'PPM Scheduler',
-              href: '/dashboard/ppm-scheduler',
-              icon: CalendarCheck,
-              badge: pendingPpmCount > 0 ? pendingPpmCount : null,
-              badgeColor: 'bg-amber-100 text-amber-800',
-            },
-            {
-              label: 'Notifications',
-              href: '/dashboard/messages',
-              icon: Bell,
-              badge: unattendedBreachCount > 0 ? unattendedBreachCount : null,
-              badgeColor: unattendedBreachCount > 0 ? 'bg-rose-500 text-white animate-pulse' : 'bg-slate-100 text-slate-700',
-            },
+            { label: 'Executive Overview', href: '/dashboard', icon: LayoutDashboard },
+            { label: 'Quotation Approvals', href: '/dashboard/quotation-approvals', icon: FileCheck2 },
           ],
         },
         {
-          title: 'TNA',
+          title: 'PLANT AUDIT',
           items: [
-            {
-              label: 'Active TNAs',
-              href: '/dashboard/active-tna',
-              icon: Layers,
-            },
-            {
-              label: 'Completed TNAs',
-              href: '/dashboard/history',
-              icon: CheckCircle2,
-            },
-          ],
-        },
-        {
-          title: 'Asset Management',
-          items: [
-            {
-              label: 'Asset',
-              href: '/dashboard/asset-types',
-              icon: Boxes,
-            },
-            {
-              label: 'Asset Registration',
-              href: '/dashboard/machines',
-              icon: QrCode,
-            },
-          ],
-        },
-        {
-          title: 'STORE & SPARES',
-          items: [
-            {
-              label: 'Mechanic Indents',
-              href: '/dashboard/store-inbox',
-              icon: PackageCheck,
-              badge: pendingStoreCount > 0 ? pendingStoreCount : null,
-              badgeColor: 'bg-rose-500 text-white animate-pulse',
-            },
-            {
-              label: 'Stock Maintenance',
-              href: '/dashboard/inventory',
-              icon: Package,
-              badge: lowStockCount > 0 ? lowStockCount : null,
-              badgeColor: 'bg-amber-100 text-amber-800',
-            },
-          ],
-        },
-        {
-          title: 'PEOPLE',
-          items: [
-            {
-              label: 'Department KPI',
-              href: '/dashboard/kpi',
-              icon: Award,
-            },
-            {
-              label: 'Settings',
-              href: '/dashboard/settings',
-              icon: Settings,
-            },
+            { label: 'Equipment Fleet', href: '/dashboard/asset-types', icon: Boxes },
+            { label: 'T&A', href: '/dashboard/history', icon: History },
           ],
         },
       ];
     };
+
     const rawSections = buildSections();
-    const companySlug = user?.companySlug || 'esstee';
-    return rawSections.map((sec) => ({
-      ...sec,
-      items: sec.items.map((it) => ({
-        ...it,
-        href: it.href.startsWith('/dashboard') ? `/${companySlug}${it.href}` : it.href,
-      })),
-    }));
-  }, [currentRole, pendingTicketsCount, pendingPpmCount, activeInChargesCount, pendingStoreCount, lowStockCount, user?.companySlug]);
+
+    // 6. Department-Enabled Add-ons (departmentMenuGroups)
+    const enabledDeptAddons = DEPARTMENT_MENU_GROUPS.filter((item) => {
+      const deptKey = item.href;
+      const isDeptEnabled = departmentNavigation[deptKey] === true || departmentNavigation[item.label] === true;
+      const isUserAllowed = userNavigation[deptKey] !== false && userNavigation[item.label] !== false;
+      return isDeptEnabled && isUserAllowed && canAccessRoute(currentRole, item.href);
+    });
+
+    if (enabledDeptAddons.length > 0) {
+      rawSections.push({
+        title: 'DEPARTMENT',
+        items: enabledDeptAddons,
+      });
+    }
+
+    const isItemAllowed = (href: string, label: string) => {
+      if (!canAccessRoute(currentRole, href)) return false;
+      if (departmentNavigation[href] === false || departmentNavigation[label] === false) return false;
+      if (userNavigation[href] === false || userNavigation[label] === false) return false;
+      return true;
+    };
+
+    return rawSections
+      .map((sec) => ({
+        ...sec,
+        items: sec.items
+          .filter((it) => isItemAllowed(it.href, it.label))
+          .map((it) => ({
+            ...it,
+            href: it.href.startsWith('/dashboard') ? `/${companySlug}${it.href}` : it.href,
+          })),
+      }))
+      .filter((sec) => sec.items.length > 0);
+  }, [
+    currentRole,
+    companySlug,
+    pendingTicketsCount,
+    pendingPpmCount,
+    activeInChargesCount,
+    pendingStoreCount,
+    lowStockCount,
+    departmentNavigation,
+    userNavigation,
+  ]);
 
   const userInitial = useMemo(() => {
-    if (currentRole === 'ADMIN') return 'A';
-    if (currentRole === 'CEO') return 'C';
     if (user?.name) return user.name.charAt(0).toUpperCase();
+    if (currentRole === 'CEO') return 'C';
     return 'A';
   }, [currentRole, user]);
 
   const userDisplayName = useMemo(() => {
+    if (user?.name) return user.name;
+    if (user?.username) return user.username;
     if (currentRole === 'ADMIN') return 'Administrator';
     if (currentRole === 'CEO') return 'Managing Director';
-    return user?.name || 'Administrator';
+    return 'Staff User';
   }, [currentRole, user]);
 
   const userDisplayRole = useMemo(() => {
     if (currentRole === 'ADMIN') return 'Administrator';
+    if (currentRole === 'ASSET_MANAGER') return 'Asset Manager';
+    if (currentRole === 'HEAD_MECHANIC_MANAGER') return 'Head Mechanic Manager';
+    if (currentRole === 'CEO') return 'Executive Director';
     if (currentRole === 'STORE_PERSON') return 'Store In-Charge';
     if (currentRole === 'SENIOR_MECHANIC') return 'Senior Mechanic';
+    if (currentRole === 'SENIOR_ELECTRICIAN') return 'Senior Electrician';
+    if (currentRole === 'SERVICE_MECHANIC') return 'Service Mechanic';
     if (currentRole === 'MECHANIC') return 'Line Mechanic';
+    if (currentRole === 'ELECTRICIAN') return 'Plant Electrician';
     return currentRole?.toLowerCase().replace(/_/g, ' ') || 'Staff';
   }, [currentRole]);
 
+  const isRouteActive = (itemHref: string) => {
+    const cleanPath = pathname.replace(/^\/[^/]+(?=\/dashboard)/, '');
+    const cleanItemHref = itemHref.replace(/^\/[^/]+(?=\/dashboard)/, '');
+    if (cleanItemHref === '/dashboard') {
+      return cleanPath === '/dashboard' || pathname === itemHref;
+    }
+    return cleanPath === cleanItemHref || cleanPath.startsWith(`${cleanItemHref}/`) || pathname === itemHref;
+  };
+
+  if (!user) return null;
+
   const sidebarContent = (
-    <div className="workspace-sidebar sidebar-expanded flex flex-col h-full select-none border-r">
-      {/* ─── Top Brand Header (matching reference image) ─── */}
-      <div className="p-4 border-b border-slate-100 flex flex-col gap-1">
-        <div className="flex items-center justify-between">
-          <Link href={`/${user?.companySlug || 'esstee'}/dashboard`} className="flex items-center gap-2 group">
-            <span className="workspace-brand text-lg font-bold tracking-tight hover:opacity-90 transition font-sans">
-              <span className="workspace-brand-mark" aria-hidden="true">m.</span>
-              <span>maintain</span>
+    <div className="workspace-sidebar flex flex-col h-full select-none border-r border-slate-800 bg-slate-900 text-slate-200">
+      {/* Top Brand Header (GEAR TRACK) + Dynamic Greeting */}
+      <div className="px-4 py-4 border-b border-slate-800 flex flex-col gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <Link href={`/${companySlug}/dashboard`} className="workspace-brand group flex items-center gap-2.5 min-w-0">
+            <span className="bg-white/95 rounded-xl p-1 shadow-xs shrink-0 inline-flex items-center justify-center" aria-hidden="true">
+              <GearTrackLogo size={26} />
+            </span>
+            <span className="text-base font-extrabold text-white tracking-tight truncate">
+              GEAR TRACK
             </span>
           </Link>
 
-          <div className="flex items-center gap-1.5">
-            {/* Top Notification Bell with unseen counter */}
-            <Link
-              href={`/${user?.companySlug || 'esstee'}/dashboard/messages`}
-              className="relative p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition cursor-pointer flex items-center justify-center group"
-              title={`${unattendedBreachCount} unseen alerts & notifications`}
-            >
-              <Bell className="w-4 h-4 text-slate-600 group-hover:text-rose-600 transition" />
-              {unattendedBreachCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#f43f5e] text-white text-[10px] font-extrabold flex items-center justify-center shadow-2xs animate-pulse">
-                  {unattendedBreachCount}
-                </span>
-              )}
-            </Link>
-
-            {/* Desktop hide button */}
+          <div className="flex items-center gap-1">
             <button
+              type="button"
               onClick={hideNav}
-              className="hidden md:flex p-1 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition cursor-pointer"
-              title="Hide Navigation Bar"
+              className="hidden md:flex p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer"
+              title="Collapse Sidebar"
             >
               <PanelLeftClose className="w-4 h-4" />
             </button>
 
-            {/* Mobile close button */}
             <button
+              type="button"
               onClick={closeMobileNav}
               aria-label="Close navigation"
-              className="md:hidden p-1 text-slate-400 hover:text-slate-700 rounded-lg hover:bg-slate-100 transition cursor-pointer"
+              className="md:hidden p-2 text-slate-300 hover:text-white rounded-xl hover:bg-slate-800 transition cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* Dynamic Day Greeting */}
-        <p className="text-[11px] text-slate-400 font-medium">
+        <p className="text-[11px] text-slate-400 font-medium truncate">
           {todayGreeting}
         </p>
       </div>
 
-      {/* ─── Categorized Navigation Links (matching reference image) ─── */}
-      <nav className="flex-1 px-3 py-2 space-y-4 overflow-y-auto">
+      {/* Categorized Navigation Links */}
+      <nav className="flex-1 px-3 py-3 space-y-4 overflow-y-auto">
         {navSections.map((section, sIdx) => (
-          <div key={sIdx} className="space-y-0.5">
+          <div key={section.title || `primary-${sIdx}`} className="space-y-0.5">
             {section.title && (
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 pt-2 pb-1">
+              <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400 px-3 pt-2 pb-1">
                 {section.title}
               </div>
             )}
 
             {section.items.map((item) => {
-              const cleanPath = pathname.replace(/^\/[^/]+(?=\/dashboard)/, '');
-              const cleanItemHref = item.href.replace(/^\/[^/]+(?=\/dashboard)/, '');
-              const isActive =
-                item.href.includes('?')
-                  ? `${pathname}?${item.href.split('?')[1]}` === item.href || cleanPath === cleanItemHref.split('?')[0]
-                  : cleanPath === cleanItemHref || pathname === item.href;
+              const isActive = isRouteActive(item.href);
               const Icon = item.icon;
 
               return (
@@ -606,27 +505,28 @@ export function Sidebar() {
                   href={item.href}
                   onClick={closeMobileNav}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`sidebar-link flex items-center justify-between px-3 py-2.5 rounded-lg text-[13px] transition group cursor-pointer ${isActive
-                      ? 'bg-[#eef9f5] text-[#065f46] border border-[#a7f3d0] font-bold shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 font-medium border border-transparent'
-                    }`}
+                  className={`sidebar-link flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] transition group cursor-pointer border ${
+                    isActive
+                      ? 'bg-emerald-600 text-white border-emerald-500 font-bold shadow-xs'
+                      : 'text-slate-200 hover:text-white hover:bg-slate-800 font-medium border-transparent'
+                  }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <Icon
-                      className={`w-4 h-4 shrink-0 transition ${isActive
-                          ? 'text-[#059669]'
-                          : 'text-slate-400 group-hover:text-slate-700'
-                        }`}
+                      className={`w-4 h-4 shrink-0 transition ${
+                        isActive ? 'text-white' : 'text-slate-400 group-hover:text-white'
+                      }`}
                     />
                     <span className="truncate">{item.label}</span>
                   </div>
 
                   {item.badge !== null && item.badge !== undefined && (
                     <span
-                      className={`px-2 py-0.5 text-[10px] rounded-full font-semibold shrink-0 ${isActive
-                          ? 'bg-[#10b981] text-white shadow-2xs'
-                          : item.badgeColor || 'bg-slate-100 text-slate-600'
-                        }`}
+                      className={`px-2 py-0.5 text-[10px] font-mono tabular-nums rounded-full font-bold shrink-0 ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : item.badgeColor || 'bg-slate-800 text-slate-200'
+                      }`}
                     >
                       {item.badge}
                     </span>
@@ -638,17 +538,16 @@ export function Sidebar() {
         ))}
       </nav>
 
-      {/* ─── Bottom User Profile Dock (matching reference image) ─── */}
-      <div className="sidebar-profile p-3 border-t border-slate-100">
-        <div className="flex items-center justify-between p-2 rounded-xl hover:bg-slate-50 transition">
+      {/* Bottom Footer: User Avatar Initial, Username, Role Label, and Sign Out */}
+      <div className="sidebar-profile p-3 border-t border-slate-800 bg-slate-900 pb-safe">
+        <div className="flex items-center justify-between p-2 rounded-2xl bg-slate-800/80 border border-slate-700/80 shadow-2xs">
           <div className="flex items-center gap-2.5 min-w-0">
-            {/* Green circular avatar */}
-            <div className="w-8 h-8 rounded-full bg-[#15803d] text-white font-bold flex items-center justify-center text-xs shadow-2xs shrink-0 uppercase">
+            <div className="w-8 h-8 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-xs shrink-0 uppercase">
               {userInitial}
             </div>
 
             <div className="min-w-0">
-              <div className="text-xs font-bold text-slate-800 truncate leading-tight">
+              <div className="text-xs font-bold text-white truncate leading-tight">
                 {userDisplayName}
               </div>
               <div className="text-[10px] text-slate-400 font-medium capitalize truncate">
@@ -657,95 +556,66 @@ export function Sidebar() {
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Settings trigger */}
-            <button
-              type="button"
-              onClick={() => router.push(`/${companySlug}/dashboard/settings`)}
-              className="p-1.5 text-slate-400 hover:text-emerald-600 rounded-lg hover:bg-emerald-50 transition cursor-pointer"
-              title="System Settings"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-
-            {/* Logout arrow icon */}
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition cursor-pointer"
-              title="Sign Out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="p-1.5 text-slate-300 hover:text-rose-400 rounded-lg hover:bg-slate-800 transition cursor-pointer shrink-0"
+            title="Sign Out"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </div>
   );
 
   const collapsedSidebarContent = (
-    <div className="workspace-sidebar flex flex-col h-full select-none border-r w-[72px] shrink-0 items-center py-3.5 px-2 justify-between">
-      {/* ─── Top Brand & Navigation Controls ─── */}
+    <div className="workspace-sidebar flex flex-col h-full select-none border-r border-slate-800 bg-slate-900 text-slate-200 w-[72px] shrink-0 items-center py-3.5 px-2 justify-between">
       <div className="flex flex-col items-center gap-2.5 w-full">
-        {/* Brand Text */}
         <Link
           href={`/${companySlug}/dashboard`}
-          className="text-center font-black text-xs text-[#15803d] tracking-tight hover:opacity-90 transition pt-1"
-          title="Asset Maintenance System (Noolezhai)"
+          className="bg-white/95 rounded-xl p-1 shadow-xs inline-flex items-center justify-center"
+          title="GEAR TRACK Overview"
         >
-          ASSET MODULE
+          <GearTrackLogo size={28} />
         </Link>
 
-        {/* Top Notification Bell with unseen counter */}
-        <Link
-          href={`/${companySlug}/dashboard/messages`}
-          className="relative p-2 text-slate-600 hover:text-rose-600 hover:bg-slate-50 rounded-xl transition cursor-pointer flex items-center justify-center group"
-          title={`${unattendedBreachCount} unseen alerts & notifications`}
-        >
-          <Bell className="w-5 h-5 text-slate-600 group-hover:text-rose-600 transition" />
-          {unattendedBreachCount > 0 && (
-            <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#f43f5e] text-white text-[10px] font-extrabold flex items-center justify-center shadow-2xs animate-pulse">
-              {unattendedBreachCount}
-            </span>
-          )}
-        </Link>
-
-        {/* Open/Expand Navbar button */}
         <button
           type="button"
           onClick={showNav}
-          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition cursor-pointer flex items-center justify-center"
-          title="Expand Navigation Bar"
+          className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-xl transition cursor-pointer flex items-center justify-center"
+          title="Expand Sidebar"
         >
           <PanelLeftOpen className="w-5 h-5" />
         </button>
 
-        <div className="w-8 h-px bg-slate-200 mt-1" />
+        <div className="w-8 h-px bg-slate-800 mt-1" />
       </div>
 
-      {/* ─── Middle: Quick Icon Navigation Area ─── */}
-      <div className="flex-1 w-full overflow-y-auto no-scrollbar py-2 flex flex-col items-center gap-2">
+      <div className="flex-1 w-full overflow-y-auto no-scrollbar py-2 flex flex-col items-center gap-1.5">
         {navSections.map((section, sIdx) => (
-          <React.Fragment key={section.title || sIdx}>
-            {sIdx > 0 && <div className="w-8 h-px bg-slate-200 my-1" />}
+          <React.Fragment key={section.title || `c-${sIdx}`}>
+            {sIdx > 0 && <div className="w-8 h-px bg-slate-800 my-1" />}
             {section.items.map((item) => {
               const Icon = item.icon;
-              const isActive = pathname === item.href;
+              const isActive = isRouteActive(item.href);
               const hasBadge = Boolean(item.badge);
 
               return (
                 <Link
-                  key={item.href}
+                  key={item.href + item.label}
                   href={item.href}
-                  className={`relative w-11 h-11 rounded-2xl flex items-center justify-center transition cursor-pointer ${isActive
-                      ? 'bg-[#e6f7f4] border border-[#a7f3d0] text-[#00897b] font-bold shadow-2xs ring-1 ring-[#00897b]/20'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50 border border-slate-200/60 hover:border-slate-300'
-                    }`}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative w-11 h-11 rounded-xl flex items-center justify-center transition cursor-pointer border ${
+                    isActive
+                      ? 'bg-emerald-600 border-emerald-500 text-white font-bold shadow-xs'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800 border-transparent'
+                  }`}
                   title={item.label}
                 >
                   <Icon className="w-5 h-5" />
                   {hasBadge && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#f43f5e] ring-2 ring-white" />
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-slate-900" />
                   )}
                 </Link>
               );
@@ -754,31 +624,18 @@ export function Sidebar() {
         ))}
       </div>
 
-      {/* ─── Bottom Capsule matching screenshot ─── */}
-      <div className="w-full bg-slate-50 border border-slate-200/90 rounded-2xl p-1.5 flex flex-col items-center gap-2.5 mt-2 shadow-2xs">
-        {/* User avatar circle */}
+      <div className="w-full bg-slate-800/80 border border-slate-700/80 rounded-2xl p-1.5 flex flex-col items-center gap-2 mt-2">
         <div
-          className="w-9 h-9 rounded-full bg-[#52c41a] text-white font-extrabold flex items-center justify-center text-sm shadow-xs"
-          title={`${user?.name || 'Administrator'} (${userDisplayRole})`}
+          className="w-9 h-9 rounded-full bg-emerald-600 text-white font-bold flex items-center justify-center text-xs"
+          title={`${userDisplayName} (${userDisplayRole})`}
         >
           {userInitial}
         </div>
 
-        {/* Sparkles / performance icon */}
-        <button
-          type="button"
-          onClick={() => router.push(`/${companySlug}/dashboard/kpi`)}
-          className="p-1.5 text-slate-400 hover:text-amber-500 rounded-lg hover:bg-white transition cursor-pointer"
-          title="Department KPI & Performance"
-        >
-          <Sparkles className="w-4 h-4" />
-        </button>
-
-        {/* Sign out button */}
         <button
           type="button"
           onClick={handleSignOut}
-          className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-white transition cursor-pointer"
+          className="p-1.5 text-slate-300 hover:text-rose-400 rounded-lg hover:bg-slate-800 transition cursor-pointer"
           title="Sign Out"
         >
           <LogOut className="w-4 h-4" />
@@ -787,60 +644,24 @@ export function Sidebar() {
     </div>
   );
 
-  if (!user) return null;
-
   return (
     <>
-      {/* Mobile Top App Bar (Only visible on small screens) */}
-      <div className="md:hidden bg-white text-slate-900 px-4 py-3 flex items-center justify-between border-b border-slate-200 sticky top-0 z-40">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setIsMobileOpen(true)}
-            aria-label="Open navigation"
-            aria-expanded={isMobileOpen}
-            aria-controls="mobile-navigation"
-            className="min-h-11 min-w-11 flex items-center justify-center rounded-lg bg-slate-100 text-slate-700 hover:text-slate-900 hover:bg-slate-200 transition cursor-pointer"
-            title="Open Menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <div className="flex items-center gap-1.5">
-            <span className="font-black text-lg tracking-tight text-[#15803d]">Maintenance.</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-full bg-[#15803d] text-white font-bold flex items-center justify-center text-xs">
-            {userInitial}
-          </div>
-          <button
-            onClick={handleSignOut}
-            className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition cursor-pointer"
-            title="Sign Out"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile Sidebar Backdrop & Drawer */}
       {isMobileOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs transition-opacity"
             onClick={closeMobileNav}
           />
-          <div id="mobile-navigation" className="relative w-64 max-w-[80vw] h-full shadow-2xl z-10 bg-white">
+          <div id="mobile-navigation" className="relative w-72 max-w-[85vw] h-full shadow-2xl z-10 bg-slate-900">
             {sidebarContent}
           </div>
         </div>
       )}
 
-      {/* Desktop Sticky Left Sidebar (Full w-64 or Collapsed w-[72px]) */}
       <aside
-        className={`hidden md:flex flex-col shrink-0 sticky top-0 h-screen bg-white z-30 transition-all duration-150 ${isNavHidden ? 'w-[72px]' : 'w-64'
-          }`}
+        className={`hidden md:flex flex-col shrink-0 sticky top-0 h-screen bg-slate-900 z-30 transition-all duration-150 no-print ${
+          isNavHidden ? 'w-[72px]' : 'w-64'
+        }`}
       >
         {isNavHidden ? collapsedSidebarContent : sidebarContent}
       </aside>

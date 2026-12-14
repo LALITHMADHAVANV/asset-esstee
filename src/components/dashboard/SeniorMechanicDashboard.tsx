@@ -61,13 +61,12 @@ import {
   startRepairTicket,
   stopRepairTicket,
 } from '@/lib/services/cmmsService';
-import { filterSparesForMachine } from '@/lib/utils/spareMapping';
+import { filterSparesForMachine, detectMachineCategory, findMachineForTicket } from '@/lib/utils/spareMapping';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { matchesUnit } from '@/lib/constants/units';
 import { WidgetDrilldownDrawer, DrillDownType, DrillDownMeta } from './WidgetDrilldownDrawer';
 import { MaintenanceMilestonesAndTasks } from './MaintenanceMilestonesAndTasks';
-import { LineAvailabilityWidget } from './LineAvailabilityWidget';
 
 interface SeniorMechanicDashboardProps {
   machines: Machine[];
@@ -155,15 +154,25 @@ export function SeniorMechanicDashboard({
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
 
   const ticketToStartMachine = useMemo(
-    () => machines.find((machine) => machine.id === ticketToStart?.machineId) || null,
+    () => findMachineForTicket(machines, ticketToStart?.machineId),
     [machines, ticketToStart]
   );
+  const startDetectedCategory = useMemo(() => {
+    if (!ticketToStart) return '';
+    return detectMachineCategory(
+      ticketToStartMachine ||
+        ticketToStart.machineType ||
+        ticketToStart.machineId
+    );
+  }, [ticketToStart, ticketToStartMachine]);
   const startCompatibleSpares = useMemo(() => {
     if (!ticketToStart) return parts;
     if (startShowAllSpares) return parts;
     return filterSparesForMachine(
       parts,
-      ticketToStartMachine || ticketToStart.machineType || ticketToStart.machineId
+      ticketToStartMachine ||
+        ticketToStart.machineType ||
+        ticketToStart.machineId
     );
   }, [parts, startShowAllSpares, ticketToStart, ticketToStartMachine]);
 
@@ -608,7 +617,7 @@ export function SeniorMechanicDashboard({
                 if (queueEl) queueEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white transition shadow-xs cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs cursor-pointer"
             title="Open Assign / Move Task Desk"
           >
             <Zap className="w-3.5 h-3.5" />
@@ -705,16 +714,16 @@ export function SeniorMechanicDashboard({
         {/* Avg Resolution MTTR */}
         <div
           onClick={() => openDrillDown('at_risk', `Floor Resolution MTTR & At-Risk Tickets (${metrics.avgMTTR}m avg)`)}
-          className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm hover:shadow-md hover:border-blue-400 transition cursor-pointer group"
+          className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm hover:shadow-md hover:border-indigo-400 transition cursor-pointer group"
           title="Click to view MTTR & At-Risk tickets in slide-over drawer"
         >
           <div className="flex items-center justify-between text-slate-500 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider group-hover:text-blue-600 transition">Avg Floor MTTR</span>
-            <span className="p-1.5 rounded-lg bg-blue-50 text-blue-600 group-hover:scale-110 transition">
+            <span className="text-[11px] font-bold uppercase tracking-wider group-hover:text-indigo-600 transition">Avg Floor MTTR</span>
+            <span className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 group-hover:scale-110 transition">
               <Timer className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 group-hover:text-blue-600 transition">
+          <div className="text-2xl font-black text-slate-900 font-mono tabular-nums group-hover:text-indigo-600 transition">
             {metrics.avgMTTR} <span className="text-xs font-semibold text-slate-500">mins</span>
           </div>
           <div className="text-[11px] text-emerald-600 font-medium mt-1 flex items-center gap-1">
@@ -764,16 +773,16 @@ export function SeniorMechanicDashboard({
         {/* Active Duty Technicians */}
         <div
           onClick={() => openDrillDown('duty_roster', `Shift Floor Technicians & Mechanic Duty Roster (${metrics.onDutyMechanics} on duty)`)}
-          className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm hover:shadow-md hover:border-cyan-400 transition cursor-pointer group"
+          className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm hover:shadow-md hover:border-emerald-400 transition cursor-pointer group"
           title="Click to view Technician Duty Roster in slide-over drawer"
         >
           <div className="flex items-center justify-between text-slate-500 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider group-hover:text-cyan-600 transition">On-Duty Roster</span>
-            <span className="p-1.5 rounded-lg bg-cyan-50 text-cyan-600 group-hover:scale-110 transition">
+            <span className="text-[11px] font-bold uppercase tracking-wider group-hover:text-emerald-600 transition">On-Duty Roster</span>
+            <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 group-hover:scale-110 transition">
               <Users className="w-4 h-4" />
             </span>
           </div>
-          <div className="text-2xl font-black text-slate-900 group-hover:text-cyan-600 transition">{metrics.onDutyMechanics}</div>
+          <div className="text-2xl font-black text-slate-900 group-hover:text-emerald-600 transition">{metrics.onDutyMechanics}</div>
           <div className="text-[11px] text-slate-500 mt-1">
             <span className="text-indigo-600 font-semibold">{metrics.activeTasksCount} assigned</span>
             <span className="text-slate-400"> on active jobs</span>
@@ -1040,10 +1049,10 @@ export function SeniorMechanicDashboard({
                       const isCompleted = t.status === 'COMPLETED';
 
                       return (
-                        <tr key={t.id} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition group">
+                        <tr key={t.id} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition group">
                           {/* Ticket ID & Urgency */}
                           <td
-                            className="py-2 px-3 cursor-pointer border-r border-b border-slate-200 group-hover:bg-blue-50/70"
+                            className="py-2 px-3 cursor-pointer border-r border-b border-slate-200 group-hover:bg-emerald-50/60"
                             onClick={() => {
                               setSelectedTicketForAssign(t);
                               setIsAssignModalOpen(true);
@@ -1098,7 +1107,7 @@ export function SeniorMechanicDashboard({
                                 isCompleted
                                   ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                                   : t.status === 'IN_PROGRESS'
-                                  ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                                  ? 'bg-indigo-100 text-indigo-800 border border-indigo-200'
                                   : isUnassigned
                                   ? 'bg-rose-100 text-rose-800 border border-rose-200'
                                   : 'bg-amber-100 text-amber-800 border border-amber-200'
@@ -1466,7 +1475,7 @@ export function SeniorMechanicDashboard({
                         : req.status === 'PENDING_CEO_APPROVAL'
                         ? 'bg-rose-100 text-rose-800'
                         : req.status === 'APPROVED_BY_CEO'
-                        ? 'bg-blue-100 text-blue-800'
+                        ? 'bg-indigo-100 text-indigo-800'
                         : 'bg-amber-100 text-amber-800'
                     }`}
                   >
@@ -1751,6 +1760,11 @@ export function SeniorMechanicDashboard({
                 <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
                   <Package className="w-3.5 h-3.5 text-indigo-600" />
                   <span>Spares to Use (optional)</span>
+                  {startDetectedCategory && (
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-mono">
+                      {startDetectedCategory}
+                    </span>
+                  )}
                 </label>
                 <button
                   type="button"
@@ -1781,7 +1795,7 @@ export function SeniorMechanicDashboard({
                       <option value="">-- No spare part --</option>
                       {startCompatibleSpares.map((part) => (
                         <option key={part.partId} value={part.partId}>
-                          {part.name} ({part.sku}) — ₹{part.unitCost} · Stock: {part.stock}
+                          {part.name} ({part.sku} · {part.machineType || 'GENERAL'}) — ₹{part.unitCost} · Stock: {part.stock}
                         </option>
                       ))}
                       <option value={CUSTOM_SPARE_PART_ID}>Custom spare (not in inventory)</option>

@@ -26,21 +26,43 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const item: PPMSchedule = await req.json();
-    if (!item.id) {
+    const payload: PPMSchedule | PPMSchedule[] = await req.json();
+    const items = Array.isArray(payload) ? payload : [payload];
+    if (items.length === 0 || items.some((item) => !item?.id)) {
       return NextResponse.json({ error: 'PPM Schedule ID is required' }, { status: 400 });
     }
 
     const db = await getDatabase(req);
-    (item as any).company = db.companyName;
-    (item as any).companySlug = db.tenant;
-    await db.collection('ppm_schedules').updateOne(
-      { id: item.id },
-      { $set: item },
-      { upsert: true }
+    const tagged = items.map((item) => ({
+      ...item,
+      company: db.companyName,
+      companySlug: db.tenant,
+    }));
+
+    if (tagged.length === 1) {
+      await db.collection('ppm_schedules').updateOne(
+        { id: tagged[0].id },
+        { $set: tagged[0] },
+        { upsert: true }
+      );
+      return NextResponse.json({ success: true, message: `PPM schedule ${tagged[0].id} saved in ${db.companyName}` });
+    }
+
+    await db.collection('ppm_schedules').bulkWrite(
+      tagged.map((item) => ({
+        updateOne: {
+          filter: { id: item.id },
+          update: { $set: item },
+          upsert: true,
+        },
+      }))
     );
 
-    return NextResponse.json({ success: true, message: `PPM schedule ${item.id} saved in ${db.companyName}` });
+    return NextResponse.json({
+      success: true,
+      count: tagged.length,
+      message: `${tagged.length} PPM schedules saved in ${db.companyName}`,
+    });
   } catch (err: unknown) {
     if (err instanceof TenantError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });

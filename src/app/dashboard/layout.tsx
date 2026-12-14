@@ -14,7 +14,7 @@ export default function DashboardLayout({
   const { isNavHidden } = useNav();
 
   return (
-    <div className="workspace-shell min-h-screen bg-[#e5e9f0] text-slate-800 flex flex-col md:flex-row antialiased selection:bg-indigo-500 selection:text-white">
+    <div className="workspace-shell min-h-screen bg-slate-100 text-slate-800 flex flex-col md:flex-row antialiased selection:bg-emerald-600 selection:text-white">
       <a href="#main-content" className="skip-navigation">Skip to content</a>
       <Sidebar />
 
@@ -23,7 +23,7 @@ export default function DashboardLayout({
           <WorkspaceHeader />
           <main
             id="main-content"
-            className={`flex-grow w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6 transition-all duration-200 ${
+            className={`flex-grow w-full mx-auto px-3 sm:px-5 pt-1.5 pb-6 space-y-4 transition-all duration-200 pb-safe ${
               isNavHidden ? 'max-w-none' : 'max-w-7xl'
             }`}
           >
@@ -31,7 +31,7 @@ export default function DashboardLayout({
           </main>
         </RouteGuard>
         <footer className="bg-white border-t border-slate-200 text-slate-400 text-xs py-3 text-center no-print mt-auto">
-          <p>Maintenance Module</p>
+          <p>GEAR TRACK &bull; Garment Factory Maintenance &amp; Asset Management Suite</p>
         </footer>
       </div>
     </div>

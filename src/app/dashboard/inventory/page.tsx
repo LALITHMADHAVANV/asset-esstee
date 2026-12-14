@@ -54,6 +54,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  Machine,
   SparePart,
   PartRequisition,
   RequisitionType,
@@ -61,6 +62,7 @@ import {
   RequisitionItem,
 } from '@/types/cmms';
 import {
+  subscribeMachines,
   subscribeParts,
   adjustPartStock,
   restockPart,
@@ -74,7 +76,13 @@ import { FACTORY_MECHANICS_ROSTER, MechanicDuty, userToMechanicDuty } from '@/li
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { normalizeRole } from '@/lib/constants/roles';
-import { FACTORY_MACHINE_CATEGORIES, detectMachineCategory, isSpareCompatibleWithMachine } from '@/lib/utils/spareMapping';
+import {
+  FACTORY_MACHINE_CATEGORIES,
+  detectMachineCategory,
+  findMachineForTicket,
+  isSpareCompatibleWithMachine,
+  normalizeSpareCategory,
+} from '@/lib/utils/spareMapping';
 
 export default function InventoryPage() {
   const { showToast } = useToast();
@@ -93,6 +101,7 @@ export default function InventoryPage() {
   const isAuthorizedToApproveGeneral = currentRole === 'STORE_PERSON' || currentRole === 'ADMIN' || currentRole === 'ASSET_MANAGER' || currentRole === 'CEO';
 
   const [parts, setParts] = useState<SparePart[]>([]);
+  const [machines, setMachines] = useState<Machine[]>([]);
   const [editingPart, setEditingPart] = useState<SparePart | null>(null);
   const [editPartName, setEditPartName] = useState('');
   const [editPartCategory, setEditPartCategory] = useState('');
@@ -473,6 +482,10 @@ export default function InventoryPage() {
   const [isSubmittingReq, setIsSubmittingReq] = useState(false);
 
   useEffect(() => {
+    const unsubMachines = subscribeMachines((data) => {
+      setMachines(data);
+    });
+
     const unsubParts = subscribeParts((data) => {
       setParts(data);
       if (data.length > 0) {
@@ -487,10 +500,30 @@ export default function InventoryPage() {
     });
 
     return () => {
+      unsubMachines();
       unsubParts();
       unsubReqs();
     };
   }, [restockPartId, reqPartId, newIndentPartId]);
+
+  // Apply ?machine= query param (e.g. from mechanic "Request Spare") to prefill target machine & filter
+  const [appliedMachineParam, setAppliedMachineParam] = useState<string | null>(null);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const machineParam = params.get('machine')?.trim();
+    if (!machineParam || appliedMachineParam === machineParam) return;
+    const matchedMachine = findMachineForTicket(machines, machineParam);
+    const detected = detectMachineCategory(matchedMachine || machineParam);
+    setIssueTargetMachine(machineParam);
+    setReqTargetMachine(machineParam);
+    if (detected && machineTypeFilter === 'ALL') {
+      setMachineTypeFilter(detected);
+    }
+    if (machines.length > 0 || !detected) {
+      setAppliedMachineParam(machineParam);
+    }
+  }, [machines, appliedMachineParam, machineTypeFilter]);
 
   // Inventory stats
   const totalSkus = parts.length;
@@ -572,20 +605,33 @@ export default function InventoryPage() {
     [displayedRequisitions]
   );
 
+  const partCountsByCategory = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const part of parts) {
+      const cat = normalizeSpareCategory(part);
+      counts[cat] = (counts[cat] || 0) + 1;
+    }
+    return counts;
+  }, [parts]);
+
   // Filtered parts table
   const filteredParts = useMemo(() => {
     return parts.filter((p) => {
       const isLow = p.stock <= p.minStock;
       if (lowStockOnly && !isLow) return false;
       if (categoryFilter !== 'ALL' && p.category !== categoryFilter) return false;
-      if (machineTypeFilter !== 'ALL' && (p.machineType || 'GENERAL') !== machineTypeFilter) return false;
+      if (machineTypeFilter !== 'ALL') {
+        const normalizedType = normalizeSpareCategory(p);
+        if (normalizedType !== machineTypeFilter) return false;
+      }
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
+        const normalizedType = normalizeSpareCategory(p).toLowerCase();
         const matchName = textValue(p.name).toLowerCase().includes(q);
         const matchSku = textValue(p.sku).toLowerCase().includes(q);
         const matchCompat = textValue(p.compat).toLowerCase().includes(q);
-        const matchType = textValue((p.machineType || '')).toLowerCase().includes(q);
+        const matchType = textValue((p.machineType || '')).toLowerCase().includes(q) || normalizedType.includes(q);
         if (!matchName && !matchSku && !matchCompat && !matchType) return false;
       }
       return true;
@@ -1192,7 +1238,7 @@ export default function InventoryPage() {
             className="text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shadow-xs cursor-pointer"
             title="Go to Mechanic Indent Receiving Desk"
           >
-            <PackageCheck className="w-4 h-4 text-[#059669]" />
+            <PackageCheck className="w-4 h-4 text-emerald-600" />
             <span>Mechanic Indents Desk</span>
           </Link>
 
@@ -1378,7 +1424,7 @@ export default function InventoryPage() {
 
           {/* CEO View Indicator */}
           {role === 'CEO' && (
-            <span className="text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5">
+            <span className="text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-xl flex items-center gap-1.5">
               👑 Executive Inventory & Valuation Audit
             </span>
           )}
@@ -1499,22 +1545,23 @@ export default function InventoryPage() {
                     className="text-xs bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 outline-none font-bold text-slate-800 cursor-pointer"
                   >
                     <option value="ALL">All Machine Types ({parts.length})</option>
-                    <option value="FLATLOCK">FLATLOCK (50)</option>
-                    <option value="OVERLOCK">OVERLOCK (49)</option>
-                    <option value="SNLS">SNLS (Single Needle) (65)</option>
-                    <option value="KAJA">KAJA (Buttonhole) (7)</option>
-                    <option value="BUTTON">BUTTON (Stitch) (3)</option>
-                    <option value="BARTACK">BARTACK (4)</option>
-                    <option value="RIB CUTTING">RIB CUTTING (2)</option>
-                    <option value="PICODING">PICODING (7)</option>
-                    <option value="TRIMMER M/C">TRIMMER M/C (3)</option>
-                    <option value="CUTTER M/C">CUTTER M/C (9)</option>
-                    <option value="BAND KNIFE">BAND KNIFE (1)</option>
-                    <option value="PATTERN TAKER">PATTERN TAKER (3)</option>
-                    <option value="DOUBLE NEEDLE">DOUBLE NEEDLE (1)</option>
-                    <option value="IRONING">IRONING (1)</option>
-                    <option value="IOT DEVICE">IOT DEVICE (2)</option>
-                    <option value="GENERAL">GENERAL (Universal) (53)</option>
+                    <option value="FLATLOCK">FLATLOCK ({partCountsByCategory['FLATLOCK'] || 0})</option>
+                    <option value="OVERLOCK">OVERLOCK ({partCountsByCategory['OVERLOCK'] || 0})</option>
+                    <option value="SNLS">SNLS / SINGER ({partCountsByCategory['SNLS'] || 0})</option>
+                    <option value="KAJA">KAJA (Buttonhole) ({partCountsByCategory['KAJA'] || 0})</option>
+                    <option value="BUTTON">BUTTON (Stitch) ({partCountsByCategory['BUTTON'] || 0})</option>
+                    <option value="BARTACK">BARTACK ({partCountsByCategory['BARTACK'] || 0})</option>
+                    <option value="RIB CUTTING">RIB CUTTING ({partCountsByCategory['RIB CUTTING'] || 0})</option>
+                    <option value="PICODING">PICODING ({partCountsByCategory['PICODING'] || 0})</option>
+                    <option value="TRIMMER M/C">TRIMMER M/C ({partCountsByCategory['TRIMMER M/C'] || 0})</option>
+                    <option value="CUTTER M/C">CUTTER M/C ({partCountsByCategory['CUTTER M/C'] || 0})</option>
+                    <option value="BAND KNIFE">BAND KNIFE ({partCountsByCategory['BAND KNIFE'] || 0})</option>
+                    <option value="STRAIGHT KNIFE">STRAIGHT KNIFE ({partCountsByCategory['STRAIGHT KNIFE'] || 0})</option>
+                    <option value="PATTERN TAKER">PATTERN TAKER ({partCountsByCategory['PATTERN TAKER'] || 0})</option>
+                    <option value="DOUBLE NEEDLE">DOUBLE NEEDLE ({partCountsByCategory['DOUBLE NEEDLE'] || 0})</option>
+                    <option value="IRONING">IRONING ({partCountsByCategory['IRONING'] || 0})</option>
+                    <option value="IOT DEVICE">IOT DEVICE ({partCountsByCategory['IOT DEVICE'] || 0})</option>
+                    <option value="GENERAL">GENERAL (Universal) ({partCountsByCategory['GENERAL'] || 0})</option>
                   </select>
 
                   <select
@@ -1613,7 +1660,7 @@ export default function InventoryPage() {
                           part.unitCost > 400);
 
                       return (
-                        <tr key={part.partId} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
+                        <tr key={part.partId} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition">
                           {/* Part SKU & Specs */}
                           <td className="py-2.5 px-3 border-r border-b border-slate-200">
                             <div className="font-mono font-bold text-slate-900 flex items-center gap-1.5 flex-wrap">
@@ -1868,7 +1915,7 @@ export default function InventoryPage() {
                   : reqModalTab === 'URGENT_NEED'
                   ? 'bg-amber-950'
                   : reqModalTab === 'VIEW_ALL'
-                  ? 'bg-slate-900'
+                  ? 'bg-emerald-600'
                   : 'bg-indigo-950'
               }`}
             >
@@ -2046,13 +2093,13 @@ export default function InventoryPage() {
 
           {/* Filter Bar with separated Critical, Urgent, and Monthly List */}
           {role === 'SENIOR_ELECTRICIAN' ? (
-            <div className="bg-cyan-50 border border-cyan-200 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-cyan-900">
+            <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-indigo-900">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-cyan-600 animate-pulse shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse shrink-0" />
                 <span className="font-bold">Junior Electrician Indents Filter:</span>
                 <span>Showing only requisitions and monthly indents raised by Junior Electricians.</span>
               </div>
-              <span className="font-mono font-bold bg-white px-2.5 py-0.5 rounded-lg border border-cyan-200 text-cyan-700 shrink-0 self-start sm:self-auto">
+              <span className="font-mono font-bold bg-white px-2.5 py-0.5 rounded-lg border border-indigo-200 text-indigo-700 shrink-0 self-start sm:self-auto">
                 {displayedRequisitions.length} Indent{displayedRequisitions.length === 1 ? '' : 's'}
               </span>
             </div>
@@ -2288,7 +2335,7 @@ export default function InventoryPage() {
                             </thead>
                             <tbody>
                               {req.items.map((item, idx) => (
-                                <tr key={idx} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
+                                <tr key={idx} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition">
                                   <td className="py-1.5 px-3 border-r border-b border-slate-200 text-center text-[10px] font-mono text-slate-400 bg-slate-50/50">{idx + 1}</td>
                                   <td className="py-1.5 px-3 border-r border-b border-slate-200 font-semibold text-slate-800">
                                     {item.partName}
@@ -2901,29 +2948,59 @@ export default function InventoryPage() {
 
       {/* MODAL 2: FAST FLOOR ISSUE & HANDOVER MODAL */}
       {isIssueModalOpen && activeIssuePart && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
-                <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold">
+                <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center font-bold">
                   <ArrowUpRight className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold">Floor Issue &amp; Handover Desk</h4>
-                  <p className="text-[10px] text-slate-400">Issue spare parts to line technicians with gate pass</p>
+                  <h4 className="text-sm font-bold text-slate-900">Floor Issue &amp; Handover Desk</h4>
+                  <p className="text-[10px] text-slate-500">Issue spare parts to line technicians with gate pass</p>
                 </div>
               </div>
               <button
                 onClick={() => setIsIssueModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition"
+                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 p-1.5 rounded-xl transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleConfirmIssue} className="p-6 space-y-4">
-              {/* Selected Part Card */}
-              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-1.5">
+              {/* Selected Part Selector / Summary Card */}
+              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                    Spare Part to Issue
+                  </label>
+                  <select
+                    value={activeIssuePart.partId}
+                    onChange={(e) => {
+                      const nextPart = parts.find((p) => p.partId === e.target.value);
+                      if (nextPart) {
+                        setActiveIssuePart(nextPart);
+                        setIssueQty(1);
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-semibold text-slate-900"
+                  >
+                    {(issueTargetMachine.trim()
+                      ? parts.filter((p) =>
+                          isSpareCompatibleWithMachine(
+                            p,
+                            findMachineForTicket(machines, issueTargetMachine) || issueTargetMachine
+                          )
+                        )
+                      : parts
+                    ).map((p) => (
+                      <option key={p.partId} value={p.partId}>
+                        {p.name} ({p.machineType || 'GENERAL'}) — Stock: {p.stock} {p.unit}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <div className="flex items-center justify-between">
                   <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
                     {activeIssuePart.sku}
@@ -3056,19 +3133,24 @@ export default function InventoryPage() {
                   placeholder="e.g. SNLS-04, OVK-02, FLATLOCK-01..."
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none font-mono text-slate-800"
                 />
-                {issueTargetMachine.trim() && (
-                  <div className="mt-1.5 text-[11px] font-medium">
-                    {isSpareCompatibleWithMachine(activeIssuePart, issueTargetMachine) ? (
-                      <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 inline-flex items-center gap-1">
-                        ✓ Verified compatible with {detectMachineCategory(issueTargetMachine) || 'target machine'}
-                      </span>
-                    ) : (
-                      <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 inline-flex items-center gap-1">
-                        ⚠️ Part is categorized for {activeIssuePart.machineType}, whereas machine is {detectMachineCategory(issueTargetMachine)}
-                      </span>
-                    )}
-                  </div>
-                )}
+                {issueTargetMachine.trim() && (() => {
+                  const resolvedTarget = findMachineForTicket(machines, issueTargetMachine) || issueTargetMachine;
+                  const compatible = isSpareCompatibleWithMachine(activeIssuePart, resolvedTarget);
+                  const detectedCat = detectMachineCategory(resolvedTarget);
+                  return (
+                    <div className="mt-1.5 text-[11px] font-medium">
+                      {compatible ? (
+                        <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 inline-flex items-center gap-1">
+                          ✓ Verified compatible with {detectedCat || 'target machine'}
+                        </span>
+                      ) : (
+                        <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 inline-flex items-center gap-1">
+                          ⚠️ Part is categorized for {activeIssuePart.machineType}, whereas machine is {detectedCat}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Old Broken Part Scrap Return Toggle */}
@@ -3154,24 +3236,24 @@ export default function InventoryPage() {
 
       {/* MODAL 3: PRINTABLE STORE ISSUE SLIP / GATE PASS MODAL */}
       {isGatePassOpen && gatePassData && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 print:p-0 print:bg-white print:fixed print:inset-0">
-          <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150 print:border-none print:shadow-none print:max-w-none print:rounded-none">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 print:p-0 print:bg-white print:fixed print:inset-0">
+          <div className="bg-white rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150 print:max-h-none print:overflow-visible print:border-none print:shadow-none print:max-w-none print:rounded-none">
             {/* Non-print Modal Top Bar */}
-            <div className="p-4 bg-slate-900 text-white flex items-center justify-between print:hidden">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center">
-                  <Printer className="w-4 h-4 text-white" />
+            <div className="sticky top-0 z-10 p-4 bg-white border-b border-slate-200 flex items-center justify-between print:hidden">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center">
+                  <Printer className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-bold">Store Issue Chit &amp; Gate Pass Ready</h4>
-                  <p className="text-[10px] text-slate-400">Print or hand over slip to mechanic</p>
+                  <h4 className="text-xs font-bold text-slate-900">Store Issue Chit &amp; Gate Pass Ready</h4>
+                  <p className="text-[10px] text-slate-500">Print or hand over slip to mechanic</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Print Pass</span>
@@ -3179,7 +3261,7 @@ export default function InventoryPage() {
                 <button
                   type="button"
                   onClick={() => setIsGatePassOpen(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white"
+                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -3250,7 +3332,7 @@ export default function InventoryPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr className="hover:bg-blue-50/60 transition">
+                    <tr className="hover:bg-emerald-50/50 transition">
                       <td className="py-2 px-3 border-r border-b border-slate-200">
                         <div className="font-bold text-slate-900">{gatePassData.part.name}</div>
                         <div className="text-[10px] text-slate-500">{gatePassData.part.compat}</div>
@@ -3360,21 +3442,21 @@ export default function InventoryPage() {
 
       {/* MODAL 4: INWARD GOODS RECEIPT NOTE (GRN) INTAKE MODAL */}
       {isRestockOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="bg-slate-900 px-6 py-4 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center font-bold">
                   <Truck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold">Inward Goods (GRN) Intake Desk</h4>
-                  <p className="text-[10px] text-slate-400">Receive supplier stock directly into tool crib bins</p>
+                  <h4 className="text-sm font-bold text-slate-900">Inward Goods (GRN) Intake Desk</h4>
+                  <p className="text-[10px] text-slate-500">Receive supplier stock directly into tool crib bins</p>
                 </div>
               </div>
               <button
                 onClick={() => setIsRestockOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition"
+                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 p-1.5 rounded-xl transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -3518,21 +3600,21 @@ export default function InventoryPage() {
 
       {/* MODAL 5: QUICK BARCODE / SKU LOOKUP MODAL */}
       {isScannerOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="bg-slate-900 px-5 py-4 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-5 py-4 flex items-center justify-between">
               <div className="flex items-center space-x-2.5">
-                <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold">
+                <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center font-bold">
                   <ScanBarcode className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold">Tool Crib Barcode &amp; SKU Scanner</h4>
-                  <p className="text-[10px] text-slate-400">Scan shelf barcode or click quick SKU chip</p>
+                  <h4 className="text-sm font-bold text-slate-900">Tool Crib Barcode &amp; SKU Scanner</h4>
+                  <p className="text-[10px] text-slate-500">Scan shelf barcode or click quick SKU chip</p>
                 </div>
               </div>
               <button
                 onClick={() => setIsScannerOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg transition"
+                className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 p-1.5 rounded-xl transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>

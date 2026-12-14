@@ -32,6 +32,7 @@ import {
   Activity,
   Bell,
   Award,
+  FileCheck2,
   TrendingUp,
   LayoutGrid,
 } from 'lucide-react';
@@ -144,6 +145,11 @@ export function Navbar() {
             label: 'Executive Overview',
             href: '/dashboard',
             icon: LayoutDashboard,
+          },
+          {
+            label: 'Quotation Approvals',
+            href: '/dashboard/quotation-approvals',
+            icon: FileCheck2,
           },
           {
             label: 'Equipment Fleet',
@@ -372,6 +378,11 @@ export function Navbar() {
           icon: Award,
         },
         {
+          label: 'Quotation Approvals',
+          href: '/dashboard/quotation-approvals',
+          icon: FileCheck2,
+        },
+        {
           label: 'Settings',
           href: '/dashboard/settings',
           icon: Settings,
@@ -409,14 +420,14 @@ export function Navbar() {
   const getRoleBadgeColor = () => {
     switch (currentRole) {
       case 'CEO':
-        return 'bg-purple-600 text-white';
+        return 'bg-emerald-600 text-white';
       case 'ADMIN':
       case 'ASSET_MANAGER':
         return 'bg-indigo-600 text-white';
       case 'SENIOR_MECHANIC':
-        return 'bg-blue-600 text-white';
+        return 'bg-indigo-600 text-white';
       case 'SENIOR_ELECTRICIAN':
-        return 'bg-cyan-600 text-white';
+        return 'bg-indigo-500 text-white';
       case 'MECHANIC':
         return 'bg-amber-500 text-slate-950 font-bold';
       case 'ELECTRICIAN':
@@ -629,7 +640,7 @@ export function Navbar() {
                     className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center gap-1.5 select-none active:scale-95 shrink-0 ${active
                         ? 'bg-indigo-600 text-white shadow-xs shadow-indigo-600/30'
                         : tab.highlight
-                          ? 'text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 font-bold'
+                          ? 'text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 font-bold'
                           : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
                       }`}
                   >

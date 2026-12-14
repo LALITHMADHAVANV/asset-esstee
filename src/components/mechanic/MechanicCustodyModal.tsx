@@ -303,7 +303,7 @@ export function MechanicCustodyModal({
                     </thead>
                     <tbody>
                       {mechanic.activePartsDrawn.map((part, idx) => (
-                        <tr key={idx} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
+                        <tr key={idx} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition">
                           <td className="py-1.5 px-3 border-r border-b border-slate-200 text-center text-[10px] font-mono text-slate-400 bg-slate-50/50">{idx + 1}</td>
                           <td className="py-1.5 px-3 border-r border-b border-slate-200">
                             <div className="font-bold text-slate-900">{part.partName}</div>
@@ -449,7 +449,7 @@ export function MechanicCustodyModal({
           </div>
           <button
             onClick={onClose}
-            className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition cursor-pointer"
+            className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
           >
             Close Details
           </button>

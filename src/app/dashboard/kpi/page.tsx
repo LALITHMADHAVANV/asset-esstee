@@ -225,9 +225,9 @@ export default function UserKpiPage() {
       // Determine Rank Tier
       let rankTier: 'S' | 'A' | 'B' | 'C' = 'B';
       let rankLabel = 'Tier B • Reliable Technician';
-      let rankBg = 'bg-blue-50';
-      let rankText = 'text-blue-700';
-      let rankBorder = 'border-blue-200';
+      let rankBg = 'bg-indigo-50';
+      let rankText = 'text-indigo-700';
+      let rankBorder = 'border-indigo-200';
 
       if (kpiScore >= 93) {
         rankTier = 'S';
@@ -319,7 +319,7 @@ export default function UserKpiPage() {
   }, [userKpiProfiles, tradeFilter, tierFilter, selectedUnit, searchQuery, sortBy]);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-16 font-sans p-6 md:p-8">
+    <div className="space-y-5 pb-12 font-sans">
       {/* ─── Header Section ─── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -330,7 +330,7 @@ export default function UserKpiPage() {
             <span className="text-xs text-slate-400 font-medium">Live CMMS Sync</span>
           </div>
           <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2.5">
-            <Award className="w-8 h-8 text-[#059669]" />
+            <Award className="w-8 h-8 text-emerald-600" />
             <span>Users KPI Scorecard</span>
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-2xl">
@@ -365,7 +365,7 @@ export default function UserKpiPage() {
 
           <button
             onClick={() => window.print()}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
           >
             <Printer className="w-4 h-4" />
             <span>Print Report</span>
@@ -389,7 +389,7 @@ export default function UserKpiPage() {
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Fleet KPI Standard
             </span>
-            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#059669] flex items-center justify-center font-bold">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
               <Trophy className="w-4 h-4" />
             </div>
           </div>
@@ -406,12 +406,12 @@ export default function UserKpiPage() {
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
               Avg Restoration MTTR
             </span>
-            <div className="w-8 h-8 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+            <div className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold">
               <Clock className="w-4 h-4" />
             </div>
           </div>
           <div className="text-3xl font-black text-slate-900 mt-2">{aggregateStats.avgMttr}m</div>
-          <div className="flex items-center gap-1.5 mt-1 text-[11px] font-semibold text-blue-600">
+          <div className="flex items-center gap-1.5 mt-1 text-[11px] font-semibold text-indigo-600">
             <Zap className="w-3.5 h-3.5" />
             <span>Target: &lt;45 mins (100% SLA)</span>
           </div>
@@ -600,7 +600,7 @@ export default function UserKpiPage() {
                     </div>
                     <div>
                       <span className="text-slate-400 text-[10px] block font-medium">Quality Rating</span>
-                      <span className="font-extrabold text-[#059669] text-sm">{w.qualityScore}%</span>
+                      <span className="font-extrabold font-mono text-emerald-600 text-sm">{w.qualityScore}%</span>
                     </div>
                   </div>
 
@@ -720,7 +720,7 @@ export default function UserKpiPage() {
                         <div className="flex items-center justify-center gap-1 mt-0.5 text-[9px] font-semibold text-slate-500">
                           <span className="text-rose-600 font-bold">{w.completedBreakdowns} fixes</span>
                           <span>·</span>
-                          <span className="text-blue-600 font-bold">{w.completedPpms} ppm</span>
+                          <span className="text-indigo-600 font-bold">{w.completedPpms} ppm</span>
                         </div>
                       </td>
 
@@ -731,7 +731,7 @@ export default function UserKpiPage() {
                             w.avgMttrMinutes <= 25
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : w.avgMttrMinutes <= 40
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                              ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
                               : 'bg-amber-50 text-amber-700 border border-amber-200'
                           }`}
                         >
@@ -761,7 +761,7 @@ export default function UserKpiPage() {
 
                       {/* Composite KPI Score Column */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <span className="inline-block px-2.5 py-1 rounded-xl bg-emerald-50 text-[#059669] font-black text-sm border border-emerald-200 shadow-2xs">
+                        <span className="inline-block px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-700 font-mono font-black text-sm border border-emerald-200 shadow-2xs">
                           {w.kpiScore}%
                         </span>
                       </td>
@@ -840,7 +840,7 @@ export default function UserKpiPage() {
                 </div>
                 <div className="p-3 rounded-xl border border-slate-100 bg-slate-50/50">
                   <span className="text-slate-400">Mean Restoration MTTR:</span>
-                  <div className="font-bold text-blue-700 text-sm mt-0.5">{selectedUserKpi.avgMttrMinutes} minutes</div>
+                  <div className="font-bold font-mono text-indigo-700 text-sm mt-0.5">{selectedUserKpi.avgMttrMinutes} minutes</div>
                 </div>
                 <div className="p-3 rounded-xl border border-slate-100 bg-slate-50/50">
                   <span className="text-slate-400">SLA Compliance Rate:</span>
@@ -875,7 +875,7 @@ export default function UserKpiPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedUserKpi(null)}
-                  className="px-4 py-2 bg-slate-900 text-white text-xs font-bold rounded-xl hover:bg-slate-800 transition"
+                  className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl hover:bg-emerald-700 transition cursor-pointer"
                 >
                   Close Audit
                 </button>

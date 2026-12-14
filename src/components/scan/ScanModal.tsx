@@ -295,7 +295,7 @@ export function ScanModal({
                   <span className="text-[10px] text-slate-500 font-semibold">
                     ({currentMachine.typeName || currentMachine.type})
                   </span>
-                  <span className="text-[9px] font-black uppercase tracking-wider bg-slate-900 text-white px-1.5 py-0.5 rounded">
+                  <span className="text-[9px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">
                     {currentMachine.category === 'TABLE'
                       ? 'Table Ticket'
                       : currentMachine.category === 'CHAIR'

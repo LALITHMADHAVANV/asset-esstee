@@ -1,48 +1,134 @@
 'use client';
 
-import { textValue } from '@/lib/textValue';
-
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CalendarCheck,
-  Calendar,
-  Clock,
-  Wrench,
-  ShieldCheck,
-  CheckCircle2,
-  AlertTriangle,
-  Play,
-  RotateCw,
-  Search,
-  Filter,
-  Plus,
-  Users,
-  Building2,
-  ChevronRight,
-  Layers,
-  Sparkles,
-  Camera,
+  CalendarDays,
   Check,
   X,
-  SlidersHorizontal,
-  ChevronDown,
-  LayoutGrid,
-  ListFilter,
-  ArrowRight,
+  Search,
+  Sparkles,
   CheckCheck,
+  Camera,
+  Edit3,
+  Play,
+  Pause,
+  ClipboardList,
+  Clock,
+  ShieldCheck,
 } from 'lucide-react';
-import { Machine, PPMSchedule, PPMFrequency, PPMStatus } from '@/types/cmms';
+import {
+  Machine,
+  PPMSchedule,
+  PPMFrequency,
+  RepairTicket,
+  UserProfile,
+} from '@/types/cmms';
 import {
   subscribeMachines,
   subscribePPMSchedules,
+  subscribeRepairs,
   createPPMSchedule,
+  createBulkPPMSchedules,
   completePPMTask,
+  apiFetch,
 } from '@/lib/services/cmmsService';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
-import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
+import { useNav } from '@/context/NavContext';
+import { matchesUnit, isUserAdmin } from '@/lib/constants/units';
+import { normalizeRole } from '@/lib/constants/roles';
+import { textValue } from '@/lib/textValue';
 
-// Format Date helper
+type PpmCategory = 'ALL' | 'ACTIVE' | 'OVERDUE' | 'DUE_SOON' | 'COMPLETED';
+type MachinePpmCategory = 'NONE' | 'COMPLETED' | 'OVERDUE' | 'DUE_SOON' | 'ACTIVE';
+type MonthMarkStatus = 'DONE' | 'OVERDUE' | 'UPCOMING' | 'NONE';
+type MainAssetCategory = 'MACHINE' | 'FURNITURE' | 'APPLIANCES' | 'UTILITY' | 'VEHICLE';
+
+const ASSET_CATEGORY_OPTIONS: Array<{ id: MainAssetCategory; label: string }> = [
+  { id: 'MACHINE', label: 'Sewing Machine' },
+  { id: 'FURNITURE', label: 'Furniture' },
+  { id: 'APPLIANCES', label: 'Appliances' },
+  { id: 'UTILITY', label: 'Plant Utilities' },
+  { id: 'VEHICLE', label: 'Vehicles & Trolleys' },
+];
+
+function getMachineMainCategory(machine: Machine): MainAssetCategory {
+  const cat = String(machine.category || '').trim().toUpperCase();
+  const type = String(machine.type || '').trim().toUpperCase();
+  if (cat === 'FURNITURE' || cat === 'TABLE' || cat === 'CHAIR' || type.startsWith('TABLE_') || type.startsWith('CHAIR_')) {
+    return 'FURNITURE';
+  }
+  if (cat === 'APPLIANCES' || type.startsWith('APPLIANCE')) {
+    return 'APPLIANCES';
+  }
+  if (cat === 'VEHICLE' || type.startsWith('VEHICLE_')) {
+    return 'VEHICLE';
+  }
+  if (
+    cat === 'UTILITY' ||
+    cat === 'LIGHT' ||
+    cat === 'FAN' ||
+    type.startsWith('LIGHT_') ||
+    type.startsWith('FAN_')
+  ) {
+    return 'UTILITY';
+  }
+  return 'MACHINE';
+}
+
+interface MonthCellStatus {
+  status: MonthMarkStatus;
+  completedBy?: string;
+  completedAt?: string;
+  task?: string;
+}
+
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+const MONTHLY_PPM_ACTIVITIES = [
+  'Lint & dust blow-off across needle bar, hook & feed mechanism',
+  'Rotary hook / looper clearance & needle-to-hook timing inspection',
+  'Oil sump level, wick feed & auto-lubrication pump pressure check',
+  'Motor drive V-belt / pulley alignment & servo clutch calibration',
+  'Electrical wiring, earthing continuity & foot-pedal switch check',
+  'Pneumatic FRL air filter drain, hose seal & pressure regulator check',
+  'Feed dog height, throat plate burr & presser foot spring tension',
+  'Thread trimmer knife sharpness & tension disc assembly cleaning',
+  'Safety finger guard, belt cover & emergency stop verification',
+  'Test run stitch quality & vibration audit at production speed',
+] as const;
+
+const TECHNICAL_ROLES = new Set([
+  'SENIOR_MECHANIC',
+  'MECHANIC',
+  'SERVICE_MECHANIC',
+  'SENIOR_ELECTRICIAN',
+  'ELECTRICIAN',
+]);
+
+function isTechnicalRole(role?: string | null): boolean {
+  if (!role) return false;
+  return TECHNICAL_ROLES.has(normalizeRole(role));
+}
+
+function hasAllUnitsAccess(unit?: string | null): boolean {
+  const clean = textValue(unit).trim().toLowerCase();
+  return !clean || clean === 'all' || clean === 'all units' || clean === 'plant-wide';
+}
+
+function canManageOperations(role?: string | null): boolean {
+  const norm = normalizeRole(role);
+  return (
+    norm === 'ADMIN' ||
+    norm === 'ASSET_MANAGER' ||
+    norm === 'HEAD_MECHANIC_MANAGER' ||
+    norm === 'SENIOR_MECHANIC' ||
+    norm === 'SENIOR_ELECTRICIAN'
+  );
+}
+
 function toDateKey(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -50,34 +136,189 @@ function toDateKey(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function parseDateSafe(val?: string | null): Date | null {
+  if (!val) return null;
+  const dt = new Date(val);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+function isPpmRepairRecord(r: RepairTicket): boolean {
+  const fc = textValue(r.faultCategory).trim().toLowerCase();
+  return (
+    fc === 'preventive overhaul' ||
+    fc === 'scheduled ppm overhaul' ||
+    fc.includes('ppm') ||
+    fc.includes('preventive')
+  );
+}
+
+interface PpmStatusMarkProps {
+  cell: MonthCellStatus;
+  monthLabel: string;
+  machineId: string;
+  onClick?: () => void;
+}
+
+function PpmStatusMark({ cell, monthLabel, machineId, onClick }: PpmStatusMarkProps) {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const [tooltipPos, setTooltipPos] = useState<{ top: number; left: number } | null>(null);
+
+  const showTooltip = () => {
+    const el = triggerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    setTooltipPos({
+      top: rect.top - 8,
+      left: Math.min(window.innerWidth - 120, Math.max(120, rect.left + rect.width / 2)),
+    });
+  };
+
+  const hideTooltip = () => setTooltipPos(null);
+
+  const markContent = (() => {
+    if (cell.status === 'DONE') {
+      return (
+        <span className="inline-flex w-6 h-6 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 items-center justify-center font-black text-xs">
+          <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+        </span>
+      );
+    }
+    if (cell.status === 'OVERDUE') {
+      return (
+        <span className="inline-flex w-6 h-6 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 items-center justify-center font-black text-xs">
+          <X className="w-3.5 h-3.5 stroke-[2.75]" />
+        </span>
+      );
+    }
+    if (cell.status === 'UPCOMING') {
+      return (
+        <span className="inline-flex w-6 h-6 rounded-lg bg-amber-50 border border-amber-200 text-amber-600 items-center justify-center font-black text-xs">
+          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+        </span>
+      );
+    }
+    return <span className="text-slate-300 font-mono text-xs select-none">—</span>;
+  })();
+
+  const statusText =
+    cell.status === 'DONE'
+      ? 'Completed'
+      : cell.status === 'OVERDUE'
+      ? 'Overdue'
+      : cell.status === 'UPCOMING'
+      ? 'Scheduled / Due'
+      : 'Not Scheduled';
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={onClick}
+        onMouseEnter={showTooltip}
+        onMouseLeave={hideTooltip}
+        onFocus={showTooltip}
+        onBlur={hideTooltip}
+        aria-label={`${machineId} ${monthLabel}: ${statusText}`}
+        className="w-full h-8 flex items-center justify-center rounded-lg hover:bg-slate-100/80 transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+      >
+        {markContent}
+      </button>
+
+      {tooltipPos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            style={{ top: tooltipPos.top, left: tooltipPos.left }}
+            className="fixed -translate-x-1/2 -translate-y-full z-[90] pointer-events-none bg-white border border-slate-200 rounded-xl shadow-lg px-3 py-2 text-[11px] text-slate-700 w-52 space-y-0.5"
+          >
+            <div className="font-bold text-slate-900 flex items-center justify-between gap-2">
+              <span className="font-mono">{machineId}</span>
+              <span className="text-slate-400">{monthLabel}</span>
+            </div>
+            <div
+              className={`font-bold ${
+                cell.status === 'DONE'
+                  ? 'text-emerald-700'
+                  : cell.status === 'OVERDUE'
+                  ? 'text-rose-600'
+                  : cell.status === 'UPCOMING'
+                  ? 'text-amber-700'
+                  : 'text-slate-400'
+              }`}
+            >
+              {statusText}
+            </div>
+            {cell.task && <div className="text-slate-500 truncate">{cell.task}</div>}
+            {cell.completedBy && (
+              <div className="text-slate-600">
+                Done by: <span className="font-semibold text-slate-800">{cell.completedBy}</span>
+              </div>
+            )}
+            {cell.completedAt && (
+              <div className="font-mono text-[10px] text-slate-400">
+                Date:{' '}
+                {new Date(cell.completedAt).toLocaleDateString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                })}
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
 export default function PPMSchedulerPage() {
   const { showToast } = useToast();
   const { user, role } = useAuth();
-  const isAdmin = isUserAdmin(role);
+  const { selectedUnit, setSelectedUnit } = useNav();
+
+  const currentRole = normalizeRole(user?.role || role);
+  const canSwitchUnits = isUserAdmin(currentRole);
+  const canBulkSchedule = canManageOperations(currentRole);
 
   const [machines, setMachines] = useState<Machine[]>([]);
   const [ppmSchedules, setPpmSchedules] = useState<PPMSchedule[]>([]);
-  const [techUsers, setTechUsers] = useState<any[]>([]);
+  const [repairs, setRepairs] = useState<RepairTicket[]>([]);
+  const [techUsers, setTechUsers] = useState<UserProfile[]>([]);
 
-  // Facility Unit Filter
-  const [selectedUnit, setSelectedUnit] = useState<string>(() => {
-    if (isUserAdmin(role)) return 'ALL';
-    return getUserScopedUnit(user, role);
-  });
-  const effectiveUnit = getUserScopedUnit(user, role, selectedUnit === 'ALL' ? null : selectedUnit);
-
-  useEffect(() => {
-    if (!isUserAdmin(role)) {
-      setSelectedUnit(getUserScopedUnit(user, role));
-    }
-  }, [user, role]);
-
-  // View state & filters
-  const [activeTab, setActiveTab] = useState<'ALL' | 'ACTIVE' | 'OVERDUE' | 'DUE_SOON' | 'COMPLETED'>('ALL');
-  const [viewMode, setViewMode] = useState<'GRID' | 'TABLE'>('GRID');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedLine, setSelectedLine] = useState<string>('ALL');
+  // Toolbar & Filter State
+  const currentYear = new Date().getFullYear();
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const [isSamplePreview, setIsSamplePreview] = useState(false);
+  const [activeTab, setActiveTab] = useState<PpmCategory>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedLine, setSelectedLine] = useState<string>('ALL');
+  const [selectedType, setSelectedType] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Auto-scroll Matrix Viewport
+  const tableViewportRef = useRef<HTMLDivElement | null>(null);
+  const [isAutoScrollEnabled, setIsAutoScrollEnabled] = useState(false);
+  const isHoveringTableRef = useRef(false);
+
+  // Custom Select & Bulk Modal State
+  const [isCustomSelectMode, setIsCustomSelectMode] = useState(false);
+  const [customSelectedMachineIds, setCustomSelectedMachineIds] = useState<Set<string>>(new Set());
+  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
+  const [bulkTargetMode, setBulkTargetMode] = useState<'FILTERED' | 'CUSTOM'>('FILTERED');
+  const [bulkSelectedType, setBulkSelectedType] = useState<string>('ALL');
+  const [bulkSelectedCategory, setBulkSelectedCategory] = useState<string>('ALL');
+  const [bulkSelectedLine, setBulkSelectedLine] = useState<string>('ALL');
+  const [bulkTaskName, setBulkTaskName] = useState('Monthly Overhaul & Mechanical Lubrication');
+  const [bulkFrequency, setBulkFrequency] = useState<PPMFrequency>('Monthly');
+  const [bulkIntervalDays, setBulkIntervalDays] = useState<number>(30);
+  const [bulkStartDate, setBulkStartDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return toDateKey(d);
+  });
+  const [bulkAssignedTechnician, setBulkAssignedTechnician] = useState<string>('');
+  const [isSubmittingBulk, setIsSubmittingBulk] = useState(false);
 
   // Single Machine Schedule Modal State
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
@@ -93,18 +334,8 @@ export default function PPMSchedulerPage() {
   const [assignedTechnician, setAssignedTechnician] = useState<string>('');
   const [isSubmittingSchedule, setIsSubmittingSchedule] = useState(false);
 
-  // Bulk Schedule Modal State ("Schedule PPM for Every Machine")
-  const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
-  const [bulkFrequency, setBulkFrequency] = useState<PPMFrequency>('Monthly');
-  const [bulkIntervalDays, setBulkIntervalDays] = useState<number>(30);
-  const [bulkTaskName, setBulkTaskName] = useState('Comprehensive Multi-Point Machinery Overhaul');
-  const [bulkStartDate, setBulkStartDate] = useState<string>(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 30);
-    return toDateKey(d);
-  });
-  const [bulkAssignedTechnician, setBulkAssignedTechnician] = useState<string>('');
-  const [isSubmittingBulk, setIsSubmittingBulk] = useState(false);
+  // Activity Checklist Modal State
+  const [checklistMachine, setChecklistMachine] = useState<Machine | null>(null);
 
   // Complete PPM Modal State
   const [isCompleteModalOpen, setIsCompleteModalOpen] = useState(false);
@@ -114,301 +345,531 @@ export default function PPMSchedulerPage() {
   const [completionProofImg, setCompletionProofImg] = useState<string | null>(null);
   const [isSubmittingComplete, setIsSubmittingComplete] = useState(false);
 
-  // Fetch registered users to populate technician assignment dropdowns
+  // 1. Live Subscriptions
   useEffect(() => {
-    fetch('/api/users')
-      .then((r) => r.json())
-      .then((data) => {
-        if (data.users && Array.isArray(data.users)) {
-          const techs = data.users.filter((u: any) =>
-            ['MECHANIC', 'ELECTRICIAN', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN'].includes(textValue((u.role || '')).toUpperCase())
-          );
-          setTechUsers(techs);
-        }
-      })
-      .catch((err) => console.warn('Failed to load tech users:', err));
-  }, []);
-
-  // Subscriptions
-  useEffect(() => {
-    const unsubM = subscribeMachines((data) => setMachines(data));
-    const unsubP = subscribePPMSchedules((data) => setPpmSchedules(data));
-
+    const unsubMachines = subscribeMachines((data) => {
+      if (Array.isArray(data)) setMachines(data);
+    });
+    const unsubPpm = subscribePPMSchedules((data) => {
+      if (Array.isArray(data)) setPpmSchedules(data);
+    });
+    const unsubRepairs = subscribeRepairs((data) => {
+      if (Array.isArray(data)) setRepairs(data);
+    });
     return () => {
-      unsubM();
-      unsubP();
+      unsubMachines();
+      unsubPpm();
+      unsubRepairs();
     };
   }, []);
 
-  // Filter machines based on selected unit
-  const scopedMachines = useMemo(() => {
-    if (isAdmin && selectedUnit === 'ALL') return machines;
-    return machines.filter((m) => matchesUnit(m.unit, effectiveUnit));
-  }, [machines, isAdmin, selectedUnit, effectiveUnit]);
+  // 2. Fetch Technicians from /api/users
+  useEffect(() => {
+    let active = true;
+    async function loadTechnicians() {
+      try {
+        const res = await apiFetch('/api/users');
+        if (!res.ok) return;
+        const json = await res.json();
+        const usersList: UserProfile[] = Array.isArray(json?.users) ? json.users : [];
+        const technical = usersList.filter(
+          (u) => u.status !== 'INACTIVE' && isTechnicalRole(u.role)
+        );
+        if (active) setTechUsers(technical);
+      } catch {
+        // Silent fallback when offline
+      }
+    }
+    loadTechnicians();
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  // Filter PPM schedules based on selected unit
-  const scopedPpm = useMemo(() => {
-    if (isAdmin && selectedUnit === 'ALL') return ppmSchedules;
-    const allowedMachineIds = new Set(scopedMachines.map((m) => textValue(m.id).toLowerCase()));
-    return ppmSchedules.filter((p) => {
-      if (p.machineId && allowedMachineIds.has(textValue(p.machineId).toLowerCase())) return true;
-      if (p.unit && matchesUnit(p.unit, effectiveUnit)) return true;
-      return false;
-    });
-  }, [ppmSchedules, scopedMachines, isAdmin, selectedUnit, effectiveUnit]);
-
-  // Group all available technicians by unit
   const groupedTechnicians = useMemo(() => {
-    const groups: Record<string, any[]> = {};
-    techUsers.forEach((t) => {
-      const u = t.unit || 'All Units';
-      if (!groups[u]) groups[u] = [];
-      groups[u].push(t);
+    const groups: Record<string, UserProfile[]> = {};
+    techUsers.forEach((u) => {
+      const unitKey = textValue(u.unit).trim() || 'All Units';
+      if (!groups[unitKey]) groups[unitKey] = [];
+      groups[unitKey].push(u);
     });
     return groups;
   }, [techUsers]);
 
-  // Map each machine with its active / latest PPM schedule
+  // Lock scoped non-admin users to their assigned unit if selectedUnit wasn't constrained
+  useEffect(() => {
+    if (!canSwitchUnits && user?.unit && !hasAllUnitsAccess(user.unit)) {
+      setSelectedUnit(user.unit);
+    }
+  }, [canSwitchUnits, user?.unit, setSelectedUnit]);
+
+  // 3. Unit Scoping
+  const scopedMachines = useMemo(() => {
+    if (hasAllUnitsAccess(selectedUnit)) return machines;
+    return machines.filter((m) => matchesUnit(m.unit, selectedUnit));
+  }, [machines, selectedUnit]);
+
+  const scopedMachineIdSet = useMemo(() => {
+    return new Set(scopedMachines.map((m) => textValue(m.id).trim().toUpperCase()));
+  }, [scopedMachines]);
+
+  const scopedPpm = useMemo(() => {
+    if (hasAllUnitsAccess(selectedUnit)) return ppmSchedules;
+    return ppmSchedules.filter(
+      (p) =>
+        scopedMachineIdSet.has(textValue(p.machineId).trim().toUpperCase()) ||
+        matchesUnit(p.unit, selectedUnit)
+    );
+  }, [ppmSchedules, selectedUnit, scopedMachineIdSet]);
+
+  const scopedRepairs = useMemo(() => {
+    if (hasAllUnitsAccess(selectedUnit)) return repairs;
+    return repairs.filter(
+      (r) =>
+        scopedMachineIdSet.has(textValue(r.machineId).trim().toUpperCase()) ||
+        matchesUnit(r.unit, selectedUnit)
+    );
+  }, [repairs, selectedUnit, scopedMachineIdSet]);
+
+  // Auto-scroll effect respecting hover and prefers-reduced-motion
+  useEffect(() => {
+    if (!isAutoScrollEnabled || typeof window === 'undefined') return;
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (prefersReduced) return;
+
+    const timer = window.setInterval(() => {
+      const vp = tableViewportRef.current;
+      if (!vp || isHoveringTableRef.current) return;
+      if (vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 2) {
+        vp.scrollTop = 0;
+      } else {
+        vp.scrollTop += 1;
+      }
+    }, 60);
+
+    return () => window.clearInterval(timer);
+  }, [isAutoScrollEnabled]);
+
+  // 4. Machine PPM Status Categorization
   const machinesWithPpm = useMemo(() => {
-    const now = new Date();
-    now.setHours(0, 0, 0, 0);
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const byMachine = new Map<string, PPMSchedule[]>();
+    scopedPpm.forEach((p) => {
+      const key = textValue(p.machineId).trim().toUpperCase();
+      if (!byMachine.has(key)) byMachine.set(key, []);
+      byMachine.get(key)!.push(p);
+    });
 
     return scopedMachines.map((machine) => {
-      // Find active (non-completed) or most recent PPM for this machine
-      const machinePpms = scopedPpm.filter(
-        (p) => textValue(p.machineId).toLowerCase() === textValue(machine.id).toLowerCase()
-      );
-
-      const activePpm =
-        machinePpms.find((p) => p.status !== 'COMPLETED') ||
-        machinePpms[0] ||
+      const list = byMachine.get(textValue(machine.id).trim().toUpperCase()) || [];
+      const activeSchedule =
+        list.find((p) => p.status !== 'COMPLETED') ||
+        [...list].sort((a, b) => (b.nextDue || '').localeCompare(a.nextDue || ''))[0] ||
         null;
 
-      let ppmStatusCategory: 'NONE' | 'OVERDUE' | 'DUE_SOON' | 'ACTIVE' | 'COMPLETED' = 'NONE';
-      let diffDays = 0;
+      let category: MachinePpmCategory = 'NONE';
+      let diffDays: number | null = null;
 
-      if (activePpm) {
-        if (activePpm.status === 'COMPLETED') {
-          ppmStatusCategory = 'COMPLETED';
+      if (activeSchedule) {
+        if (activeSchedule.status === 'COMPLETED') {
+          category = 'COMPLETED';
         } else {
-          const due = new Date(activePpm.nextDue);
-          due.setHours(0, 0, 0, 0);
-          diffDays = Math.round((due.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-
-          if (diffDays < 0) {
-            ppmStatusCategory = 'OVERDUE';
-          } else if (diffDays <= 7) {
-            ppmStatusCategory = 'DUE_SOON';
+          const due = parseDateSafe(activeSchedule.nextDue);
+          if (due) {
+            due.setHours(0, 0, 0, 0);
+            diffDays = Math.round((due.getTime() - today.getTime()) / 86400000);
+            if (diffDays < 0) category = 'OVERDUE';
+            else if (diffDays <= 7) category = 'DUE_SOON';
+            else category = 'ACTIVE';
           } else {
-            ppmStatusCategory = 'ACTIVE';
+            category = 'ACTIVE';
           }
         }
       }
 
       return {
         machine,
-        activePpm,
-        ppmStatusCategory,
+        activePpm: activeSchedule,
+        allMachinePpms: list,
+        category,
         diffDays,
       };
     });
   }, [scopedMachines, scopedPpm]);
 
-  // Filtered list
+  // 5. KPI Stats
+  const stats = useMemo(() => {
+    let scheduled = 0;
+    let overdue = 0;
+    let dueSoon = 0;
+    let completed = 0;
+    let unscheduled = 0;
+
+    machinesWithPpm.forEach((item) => {
+      if (item.category === 'ACTIVE') scheduled += 1;
+      else if (item.category === 'OVERDUE') overdue += 1;
+      else if (item.category === 'DUE_SOON') dueSoon += 1;
+      else if (item.category === 'COMPLETED') completed += 1;
+      else unscheduled += 1;
+    });
+
+    return {
+      total: machinesWithPpm.length,
+      scheduled: scheduled + overdue + dueSoon,
+      overdue,
+      dueSoon,
+      completed,
+      unscheduled,
+    };
+  }, [machinesWithPpm]);
+
+  // Dropdown Options
+  const availableLines = useMemo(() => {
+    const set = new Set<string>();
+    scopedMachines
+      .filter((m) => selectedCategory === 'ALL' || getMachineMainCategory(m) === selectedCategory)
+      .forEach((m) => {
+        const l = textValue(m.currentLine).trim();
+        if (l) set.add(l);
+      });
+    return Array.from(set).sort();
+  }, [scopedMachines, selectedCategory]);
+
+  const availableTypes = useMemo(() => {
+    const set = new Set<string>();
+    scopedMachines
+      .filter((m) => selectedCategory === 'ALL' || getMachineMainCategory(m) === selectedCategory)
+      .forEach((m) => {
+        const t = textValue(m.typeName || m.type).trim();
+        if (t) set.add(t);
+      });
+    return Array.from(set).sort();
+  }, [scopedMachines, selectedCategory]);
+
+  // 6. Multi-Filter Pipeline
   const filteredMachines = useMemo(() => {
-    return machinesWithPpm.filter((item) => {
-      // Tab filter
-      if (activeTab === 'ACTIVE' && item.ppmStatusCategory === 'NONE') return false;
-      if (activeTab === 'OVERDUE' && item.ppmStatusCategory !== 'OVERDUE') return false;
-      if (activeTab === 'DUE_SOON' && item.ppmStatusCategory !== 'DUE_SOON') return false;
-      if (activeTab === 'COMPLETED' && item.ppmStatusCategory !== 'COMPLETED') return false;
+    const q = searchQuery.trim().toLowerCase();
 
-      // Line filter
-      if (selectedLine !== 'ALL') {
-        const line = item.machine.currentLine || item.machine.area || '';
-        if (line !== selectedLine) return false;
+    return machinesWithPpm.filter(({ machine, activePpm, category }) => {
+      if (activeTab === 'ACTIVE' && category !== 'ACTIVE' && category !== 'DUE_SOON' && category !== 'OVERDUE') {
+        return false;
+      }
+      if (activeTab === 'OVERDUE' && category !== 'OVERDUE') return false;
+      if (activeTab === 'DUE_SOON' && category !== 'DUE_SOON') return false;
+      if (activeTab === 'COMPLETED' && category !== 'COMPLETED') return false;
+
+      if (selectedCategory !== 'ALL' && getMachineMainCategory(machine) !== selectedCategory) {
+        return false;
+      }
+      if (selectedLine !== 'ALL' && textValue(machine.currentLine).trim() !== selectedLine) {
+        return false;
+      }
+      if (selectedType !== 'ALL' && textValue(machine.typeName || machine.type).trim() !== selectedType) {
+        return false;
       }
 
-      // Category filter
-      if (selectedCategory !== 'ALL') {
-        const cat = item.machine.category || 'MACHINE';
-        if (cat !== selectedCategory) return false;
-      }
-
-      // Search filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesId = textValue(item.machine.id).toLowerCase().includes(q);
-        const matchesBrand = textValue((item.machine.brand || '')).toLowerCase().includes(q);
-        const matchesModel = textValue((item.machine.model || '')).toLowerCase().includes(q);
-        const matchesType = textValue((item.machine.typeName || item.machine.type || '')).toLowerCase().includes(q);
-        const matchesTech = textValue((item.activePpm?.assignedTo || '')).toLowerCase().includes(q);
-        const matchesTask = textValue((item.activePpm?.task || '')).toLowerCase().includes(q);
-
-        if (!matchesId && !matchesBrand && !matchesModel && !matchesType && !matchesTech && !matchesTask) {
-          return false;
-        }
+      if (q) {
+        const haystack = [
+          machine.id,
+          machine.brand,
+          machine.model,
+          machine.typeName,
+          machine.type,
+          activePpm?.assignedTo,
+          activePpm?.task,
+        ]
+          .map((v) => textValue(v).toLowerCase())
+          .join(' ');
+        if (!haystack.includes(q)) return false;
       }
 
       return true;
     });
-  }, [machinesWithPpm, activeTab, selectedLine, selectedCategory, searchQuery]);
+  }, [machinesWithPpm, activeTab, selectedCategory, selectedLine, selectedType, searchQuery]);
 
-  // Unique lines
-  const availableLines = useMemo(() => {
-    const set = new Set<string>();
-    scopedMachines.forEach((m) => {
-      if (m.currentLine) set.add(m.currentLine);
-      else if (m.area) set.add(m.area);
+  // 7. 12-Month Matrix Calculation for selectedYear
+  const monthlyStatusByMachine = useMemo(() => {
+    const now = new Date();
+    const nowYear = now.getFullYear();
+    const nowMonth = now.getMonth();
+
+    const completedRepairsByMachine = new Map<string, RepairTicket[]>();
+    scopedRepairs.forEach((r) => {
+      if (r.status !== 'COMPLETED' || !isPpmRepairRecord(r)) return;
+      const key = textValue(r.machineId).trim().toUpperCase();
+      if (!completedRepairsByMachine.has(key)) completedRepairsByMachine.set(key, []);
+      completedRepairsByMachine.get(key)!.push(r);
     });
-    return Array.from(set).sort();
-  }, [scopedMachines]);
 
-  // KPI Metrics
-  const stats = useMemo(() => {
-    const total = machinesWithPpm.length;
-    const scheduled = machinesWithPpm.filter((m) => m.activePpm && m.activePpm.status !== 'COMPLETED').length;
-    const overdue = machinesWithPpm.filter((m) => m.ppmStatusCategory === 'OVERDUE').length;
-    const dueSoon = machinesWithPpm.filter((m) => m.ppmStatusCategory === 'DUE_SOON').length;
-    const completed = scopedPpm.filter((p) => p.status === 'COMPLETED').length;
-    const unscheduled = total - scheduled;
+    const schedulesByMachine = new Map<string, PPMSchedule[]>();
+    scopedPpm.forEach((s) => {
+      const key = textValue(s.machineId).trim().toUpperCase();
+      if (!schedulesByMachine.has(key)) schedulesByMachine.set(key, []);
+      schedulesByMachine.get(key)!.push(s);
+    });
 
-    return { total, scheduled, overdue, dueSoon, completed, unscheduled };
-  }, [machinesWithPpm, scopedPpm]);
+    const matrix = new Map<string, MonthCellStatus[]>();
 
-  // Open Schedule Modal for a single machine
-  const handleOpenScheduleModal = (machine: Machine, existingPpm?: PPMSchedule | null) => {
-    setSelectedMachineForSchedule(machine);
-    if (existingPpm) {
-      setTaskName(existingPpm.task || 'Routine Preventative Maintenance');
-      setFrequency(existingPpm.frequency || 'Monthly');
-      setIntervalDays(existingPpm.intervalDays || 30);
-      setNextDueDate(existingPpm.nextDue || toDateKey(new Date()));
-      setAssignedTechnician(existingPpm.assignedTo || '');
-    } else {
-      const isOverlock = textValue((machine.type || '')).toUpperCase().includes('OVERLOCK');
-      const defaultTask = isOverlock
-        ? 'Overlock Looper Clearance & Oil Circulator Overhaul'
-        : `${machine.brand || 'Machinery'} Routine Preventive Maintenance & Calibration`;
-      setTaskName(defaultTask);
-      setFrequency('Monthly');
-      setIntervalDays(30);
-      const d = new Date();
-      d.setDate(d.getDate() + 30);
-      setNextDueDate(toDateKey(d));
-      setAssignedTechnician('');
+    scopedMachines.forEach((machine, machineIdx) => {
+      const key = textValue(machine.id).trim().toUpperCase();
+      const machineSchedules = schedulesByMachine.get(key) || [];
+      const machineRepairs = completedRepairsByMachine.get(key) || [];
+
+      const months: MonthCellStatus[] = Array.from({ length: 12 }, () => ({ status: 'NONE' }));
+
+      // Mark scheduled due months
+      machineSchedules.forEach((sched) => {
+        const dueDate = parseDateSafe(sched.nextDue);
+        const startYear = dueDate ? dueDate.getFullYear() : selectedYear;
+        const startMonth = dueDate ? dueDate.getMonth() : 0;
+
+        const step = sched.frequency === '6-Month' ? 6 : 1;
+        for (let m = 0; m < 12; m++) {
+          const isMatch =
+            sched.frequency === 'Weekly'
+              ? selectedYear >= startYear && (selectedYear > startYear || m >= startMonth)
+              : selectedYear === startYear
+              ? m >= startMonth && (m - startMonth) % step === 0
+              : selectedYear > startYear && ((selectedYear - startYear) * 12 + (m - startMonth)) % step === 0;
+
+          if (!isMatch) continue;
+
+          const isPastMonth =
+            selectedYear < nowYear || (selectedYear === nowYear && m < nowMonth);
+          const isPastDueInCurrentMonth =
+            selectedYear === nowYear &&
+            m === nowMonth &&
+            dueDate &&
+            dueDate.getFullYear() === nowYear &&
+            dueDate.getMonth() === nowMonth &&
+            dueDate.getDate() < now.getDate();
+
+          if (sched.status === 'COMPLETED' && sched.completedAt) {
+            const compDt = parseDateSafe(sched.completedAt);
+            if (compDt && compDt.getFullYear() === selectedYear && compDt.getMonth() === m) {
+              months[m] = {
+                status: 'DONE',
+                completedBy: sched.assignedTo || 'Technician',
+                completedAt: sched.completedAt,
+                task: sched.task,
+              };
+              continue;
+            }
+          }
+
+          if (months[m].status !== 'DONE') {
+            months[m] = {
+              status: isPastMonth || isPastDueInCurrentMonth || sched.status === 'OVERDUE' ? 'OVERDUE' : 'UPCOMING',
+              task: sched.task,
+              completedBy: sched.assignedTo,
+            };
+          }
+        }
+      });
+
+      // Overlay completed PPM schedules from completedAt / lastServiced
+      machineSchedules.forEach((sched) => {
+        if (sched.status !== 'COMPLETED') return;
+        const compDt = parseDateSafe(sched.completedAt || sched.lastServiced);
+        if (!compDt || compDt.getFullYear() !== selectedYear) return;
+        const m = compDt.getMonth();
+        months[m] = {
+          status: 'DONE',
+          completedBy: sched.assignedTo || 'Technician',
+          completedAt: compDt.toISOString(),
+          task: sched.task,
+        };
+      });
+
+      // Overlay completed PPM repairs
+      machineRepairs.forEach((rep) => {
+        const compDt = parseDateSafe(rep.resolvedAt || rep.completedAt || rep.reportedAt);
+        if (!compDt || compDt.getFullYear() !== selectedYear) return;
+        const m = compDt.getMonth();
+        months[m] = {
+          status: 'DONE',
+          completedBy: rep.attendedBy || rep.reportedBy || 'Technician',
+          completedAt: compDt.toISOString(),
+          task: rep.faultDetails || rep.faultCategory,
+        };
+      });
+
+      // Sample Preview Mode fallback overlay for visual demonstration
+      if (isSamplePreview && machineSchedules.length === 0 && machineRepairs.length === 0) {
+        for (let m = 0; m < 12; m++) {
+          if (m < nowMonth) {
+            const isMissed = (machineIdx + m) % 7 === 0;
+            months[m] = isMissed
+              ? { status: 'OVERDUE', task: 'Sample Monthly Overhaul' }
+              : {
+                  status: 'DONE',
+                  completedBy: 'Floor Technician',
+                  completedAt: new Date(selectedYear, m, 15).toISOString(),
+                  task: 'Sample Monthly Overhaul',
+                };
+          } else {
+            months[m] = { status: 'UPCOMING', task: 'Sample Scheduled PPM' };
+          }
+        }
+      }
+
+      matrix.set(machine.id, months);
+    });
+
+    return matrix;
+  }, [scopedMachines, scopedPpm, scopedRepairs, selectedYear, isSamplePreview]);
+
+  // 8. Bulk Target Machines Calculation
+  const bulkTargetMachines = useMemo(() => {
+    return scopedMachines.filter((m) => {
+      if (bulkSelectedType !== 'ALL' && textValue(m.typeName || m.type).trim() !== bulkSelectedType) {
+        return false;
+      }
+      if (bulkSelectedCategory !== 'ALL' && getMachineMainCategory(m) !== bulkSelectedCategory) {
+        return false;
+      }
+      if (bulkSelectedLine !== 'ALL' && textValue(m.currentLine).trim() !== bulkSelectedLine) {
+        return false;
+      }
+      return true;
+    });
+  }, [scopedMachines, bulkSelectedType, bulkSelectedCategory, bulkSelectedLine]);
+
+  const modalTargetMachines = useMemo(() => {
+    if (bulkTargetMode === 'CUSTOM') {
+      return scopedMachines.filter((m) => customSelectedMachineIds.has(m.id));
     }
+    return bulkTargetMachines;
+  }, [bulkTargetMode, scopedMachines, customSelectedMachineIds, bulkTargetMachines]);
+
+  // Custom Select Handlers
+  const toggleCustomSelectMode = () => {
+    setIsCustomSelectMode((prev) => !prev);
+    setCustomSelectedMachineIds(new Set());
+  };
+
+  const toggleMachineSelection = (machineId: string) => {
+    setCustomSelectedMachineIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(machineId)) next.delete(machineId);
+      else next.add(machineId);
+      return next;
+    });
+  };
+
+  const allFilteredSelected =
+    filteredMachines.length > 0 &&
+    filteredMachines.every(({ machine }) => customSelectedMachineIds.has(machine.id));
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      setCustomSelectedMachineIds((prev) => {
+        const next = new Set(prev);
+        filteredMachines.forEach(({ machine }) => next.delete(machine.id));
+        return next;
+      });
+    } else {
+      setCustomSelectedMachineIds((prev) => {
+        const next = new Set(prev);
+        filteredMachines.forEach(({ machine }) => next.add(machine.id));
+        return next;
+      });
+    }
+  };
+
+  // Single Schedule Modal Open
+  const openSingleScheduleModal = (machine: Machine, existingPpm?: PPMSchedule | null) => {
+    setSelectedMachineForSchedule(machine);
+    setTaskName(existingPpm?.task || 'Routine Preventative Maintenance & Lubrication');
+    setFrequency(existingPpm?.frequency || 'Monthly');
+    setIntervalDays(existingPpm?.intervalDays || 30);
+    setNextDueDate(
+      existingPpm?.nextDue ||
+        (() => {
+          const d = new Date();
+          d.setDate(d.getDate() + 30);
+          return toDateKey(d);
+        })()
+    );
+    setAssignedTechnician(existingPpm?.assignedTo || '');
     setIsScheduleModalOpen(true);
   };
 
-  // Submit Single Schedule
   const handleSubmitSingleSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedMachineForSchedule) return;
     setIsSubmittingSchedule(true);
-
     try {
-      const newPpm: PPMSchedule = {
-        id: `PPM-${selectedMachineForSchedule.id}-${Date.now().toString().slice(-4)}`,
+      const sched: PPMSchedule = {
+        id: `PPM-${Date.now().toString().slice(-6)}-${selectedMachineForSchedule.id}`,
         machineId: selectedMachineForSchedule.id,
-        unit: selectedMachineForSchedule.unit || selectedUnit,
-        task: taskName.trim() || 'Preventative Maintenance Routine',
-        intervalDays,
+        unit: selectedMachineForSchedule.unit || (hasAllUnitsAccess(selectedUnit) ? 'UNIT - 1' : selectedUnit),
+        task: taskName.trim() || 'Routine Preventive Maintenance',
+        intervalDays: Math.max(1, intervalDays),
         frequency,
         lastServiced: toDateKey(new Date()),
         nextDue: nextDueDate,
         status: 'PENDING',
-        assignedTo: assignedTechnician.trim() || undefined,
-        assignedBy: user?.name || 'PPM Superintendent',
+        assignedTo: assignedTechnician || undefined,
+        assignedBy: user?.name || 'Operations',
       };
-
-      await createPPMSchedule(newPpm);
-      showToast(`⚡ PPM successfully scheduled for machine ${selectedMachineForSchedule.id}! Due: ${nextDueDate}`, 'success');
+      await createPPMSchedule(sched);
+      showToast(`PPM scheduled for ${selectedMachineForSchedule.id}`, 'success');
       setIsScheduleModalOpen(false);
-      setSelectedMachineForSchedule(null);
-    } catch (err) {
-      console.error(err);
-      showToast('Failed to schedule PPM', 'error');
+    } catch {
+      showToast('Failed to save PPM schedule', 'error');
     } finally {
       setIsSubmittingSchedule(false);
     }
   };
 
-  // Submit Bulk Schedule for Every Machine
   const handleSubmitBulkSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (filteredMachines.length === 0) {
-      showToast('No machines found matching the active filters to schedule.', 'warning');
+    if (modalTargetMachines.length === 0) {
+      showToast('No machines selected for bulk scheduling', 'warning');
       return;
     }
     setIsSubmittingBulk(true);
-
     try {
-      let createdCount = 0;
-      for (const item of filteredMachines) {
-        const m = item.machine;
-        const newPpm: PPMSchedule = {
-          id: `PPM-${m.id}-${Date.now().toString().slice(-4)}`,
-          machineId: m.id,
-          unit: m.unit || selectedUnit,
-          task: bulkTaskName.trim() || `${bulkFrequency} Plant Preventative Maintenance`,
-          intervalDays: bulkIntervalDays,
-          frequency: bulkFrequency,
-          lastServiced: toDateKey(new Date()),
-          nextDue: bulkStartDate,
-          status: 'PENDING',
-          assignedTo: bulkAssignedTechnician.trim() || undefined,
-          assignedBy: user?.name || 'PPM Superintendent',
-        };
-        await createPPMSchedule(newPpm);
-        createdCount++;
-      }
-
-      showToast(`🎉 Bulk PPM successfully generated for ${createdCount} machines! Target Due: ${bulkStartDate}`, 'success');
+      const todayKey = toDateKey(new Date());
+      const stamp = Date.now().toString().slice(-6);
+      const schedules: PPMSchedule[] = modalTargetMachines.map((m, idx) => ({
+        id: `PPM-BLK-${stamp}-${idx}-${m.id}`,
+        machineId: m.id,
+        unit: m.unit || (hasAllUnitsAccess(selectedUnit) ? 'UNIT - 1' : selectedUnit),
+        task: bulkTaskName.trim() || 'Monthly Overhaul & Mechanical Lubrication',
+        intervalDays: Math.max(1, bulkIntervalDays),
+        frequency: bulkFrequency,
+        lastServiced: todayKey,
+        nextDue: bulkStartDate,
+        status: 'PENDING',
+        assignedTo: bulkAssignedTechnician || undefined,
+        assignedBy: user?.name || 'Operations',
+      }));
+      await createBulkPPMSchedules(schedules);
+      showToast(`Scheduled PPM for ${schedules.length} machines`, 'success');
       setIsBulkModalOpen(false);
-    } catch (err) {
-      console.error(err);
-      showToast('Failed to complete bulk PPM generation', 'error');
+      if (bulkTargetMode === 'CUSTOM') {
+        setIsCustomSelectMode(false);
+        setCustomSelectedMachineIds(new Set());
+      }
+    } catch {
+      showToast('Failed to execute bulk PPM schedule', 'error');
     } finally {
       setIsSubmittingBulk(false);
     }
   };
 
-  // Open Complete Modal
-  const handleOpenCompleteModal = (ppm: PPMSchedule) => {
+  const openCompleteModal = (ppm: PPMSchedule) => {
     setSelectedPpmForComplete(ppm);
-    setCompletionNotes(ppm.technicianNotes || '');
-    setCompletionDuration(ppm.actualDurationMinutes || 30);
-    setCompletionProofImg(ppm.completionProofImage || null);
+    setCompletionNotes('');
+    setCompletionDuration(30);
+    setCompletionProofImg(null);
     setIsCompleteModalOpen(true);
   };
 
-  // Submit Complete PPM
-  const handleSubmitCompletePPM = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedPpmForComplete) return;
-    setIsSubmittingComplete(true);
-
-    try {
-      await completePPMTask(
-        selectedPpmForComplete.id,
-        user?.name || selectedPpmForComplete.assignedTo || 'Technician',
-        completionProofImg || undefined,
-        completionDuration,
-        completionNotes.trim() || 'Routine inspection completed with photo verification.'
-      );
-      showToast(`✅ PPM Work Order ${selectedPpmForComplete.id} signed off as COMPLETED!`, 'success');
-      setIsCompleteModalOpen(false);
-      setSelectedPpmForComplete(null);
-    } catch (err) {
-      console.error(err);
-      showToast('Failed to complete PPM', 'error');
-    } finally {
-      setIsSubmittingComplete(false);
-    }
-  };
-
-  // Handle Photo proof file upload
   const handleProofFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -417,137 +878,187 @@ export default function PPMSchedulerPage() {
       return;
     }
     const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      setCompletionProofImg(result);
-      showToast('Photo proof attached successfully!', 'success');
+    reader.onload = (ev) => {
+      setCompletionProofImg(ev.target?.result as string);
+      showToast('Photo proof attached', 'success');
     };
     reader.readAsDataURL(file);
   };
 
+  const handleSubmitCompletePPM = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPpmForComplete) return;
+    setIsSubmittingComplete(true);
+    try {
+      await completePPMTask(
+        selectedPpmForComplete.id,
+        user?.name || selectedPpmForComplete.assignedTo || 'Technician',
+        completionProofImg || undefined,
+        completionDuration,
+        completionNotes.trim() || 'Routine PPM inspection & overhaul signed off.'
+      );
+      showToast(`PPM ${selectedPpmForComplete.id} marked COMPLETED`, 'success');
+      setIsCompleteModalOpen(false);
+      setSelectedPpmForComplete(null);
+    } catch {
+      showToast('Failed to complete PPM task', 'error');
+    } finally {
+      setIsSubmittingComplete(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#f8fafc] text-slate-800 p-6 md:p-8 space-y-6">
-      {/* ─── 1. TOP HEADER & FACILITY UNIT CONTROLS ───────────────────── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200/80 shadow-xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-400 text-white flex items-center justify-center shadow-md shadow-amber-500/20">
-              <CalendarCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                <span>PPM Scheduler &amp; Preventive Overhaul</span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
-                  Fleet Maintenance
-                </span>
-              </h1>
-              <p className="text-xs text-slate-500">
-                Schedule, assign, and track scheduled preventive maintenance routines for every plant machinery asset across UNIT - 1 &amp; UNIT-2
-              </p>
-            </div>
+    <div className="space-y-4 pb-12">
+      {/* ─── 1. HEADER & ACTION CONTROLS ────────────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0">
+            <CalendarCheck className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-lg font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
+              <span>PPM Scheduler</span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono">
+                {stats.total} Assets
+              </span>
+            </h1>
+            <p className="text-xs text-slate-500">
+              12-month preventive maintenance schedule matrix &amp; bulk overhaul planning
+            </p>
           </div>
         </div>
 
-        {/* Action Controls & Unit Filter */}
-        <div className="flex items-center gap-2.5 flex-wrap">
-          {/* Facility Unit Tabs */}
-          {isAdmin && (
-            <div className="inline-flex p-1 bg-slate-100 rounded-2xl border border-slate-200 text-xs font-bold">
-              {['ALL', 'UNIT - 1', 'UNIT-2'].map((u) => (
-                <button
-                  key={u}
-                  onClick={() => setSelectedUnit(u)}
-                  className={`px-3 py-1.5 rounded-xl transition cursor-pointer ${
-                    selectedUnit === u
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900'
-                  }`}
-                >
-                  {u === 'ALL' ? 'All Units' : u}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* Schedule PPM for Every Machine Button (Bulk) */}
-          <button
-            onClick={() => setIsBulkModalOpen(true)}
-            className="px-4 py-2 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-600/25 transition cursor-pointer flex items-center gap-2"
-            title="Schedule PPM for every machine in current view"
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Year Selector */}
+          <select
+            value={selectedYear}
+            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            aria-label="Select Matrix Year"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold font-mono text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
           >
-            <Sparkles className="w-4 h-4 text-amber-300" />
-            <span>Schedule PPM for Every Machine ({filteredMachines.length})</span>
+            {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+          </select>
+
+          {/* Sample Preview Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsSamplePreview((prev) => !prev)}
+            className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+              isSamplePreview
+                ? 'bg-amber-50 text-amber-800 border-amber-300'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            {isSamplePreview ? 'Sample Preview: ON' : 'Sample Preview'}
           </button>
+
+          {/* Bulk Action Controls */}
+          {canBulkSchedule && (
+            <>
+              <button
+                type="button"
+                onClick={toggleCustomSelectMode}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                  isCustomSelectMode
+                    ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <CheckCheck className="w-4 h-4" />
+                <span>
+                  {isCustomSelectMode
+                    ? `Cancel Custom (${customSelectedMachineIds.size})`
+                    : 'Custom Select'}
+                </span>
+              </button>
+
+              {isCustomSelectMode && (
+                <button
+                  type="button"
+                  disabled={customSelectedMachineIds.size === 0}
+                  onClick={() => {
+                    setBulkTargetMode('CUSTOM');
+                    setIsBulkModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                >
+                  <CalendarCheck className="w-4 h-4" />
+                  <span>Schedule Selected ({customSelectedMachineIds.size})</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkTargetMode('FILTERED');
+                  setIsBulkModalOpen(true);
+                }}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>Bulk Schedule</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
-      {/* ─── 2. KPI SUMMARY METRICS ─────────────────────────────────────── */}
+      {/* KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {/* Total Assets */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Machinery</div>
-          <div className="text-2xl font-black text-slate-900 font-mono">{stats.total}</div>
-          <div className="text-[11px] text-slate-500 font-medium">{selectedUnit === 'ALL' ? 'Entire Plant Fleet' : selectedUnit}</div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total Fleet</div>
+          <div className="text-xl font-black text-slate-900 font-mono tabular-nums mt-0.5">{stats.total}</div>
         </div>
-
-        {/* Active Scheduled */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Active Scheduled</div>
-          <div className="text-2xl font-black text-indigo-600 font-mono">{stats.scheduled}</div>
-          <div className="text-[11px] text-slate-500 font-medium">Under active routine</div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-600">Scheduled</div>
+          <div className="text-xl font-black text-indigo-600 font-mono tabular-nums mt-0.5">{stats.scheduled}</div>
         </div>
-
-        {/* Overdue */}
-        <div className="bg-rose-50/70 p-4 rounded-2xl border border-rose-200 shadow-2xs space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700">Overdue Overhauls</div>
-          <div className="text-2xl font-black text-rose-700 font-mono">{stats.overdue}</div>
-          <div className="text-[11px] text-rose-600 font-medium">Requires immediate action</div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-rose-600">Overdue</div>
+          <div className="text-xl font-black text-rose-600 font-mono tabular-nums mt-0.5">{stats.overdue}</div>
         </div>
-
-        {/* Due Soon */}
-        <div className="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 shadow-2xs space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Due in 7 Days</div>
-          <div className="text-2xl font-black text-amber-700 font-mono">{stats.dueSoon}</div>
-          <div className="text-[11px] text-amber-700 font-medium">Upcoming preventive tasks</div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-600">Due Soon (7d)</div>
+          <div className="text-xl font-black text-amber-600 font-mono tabular-nums mt-0.5">{stats.dueSoon}</div>
         </div>
-
-        {/* Completed */}
-        <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200 shadow-2xs space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">Completed PPMs</div>
-          <div className="text-2xl font-black text-emerald-700 font-mono">{stats.completed}</div>
-          <div className="text-[11px] text-emerald-700 font-medium">Serviced with photo proof</div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Completed</div>
+          <div className="text-xl font-black text-emerald-600 font-mono tabular-nums mt-0.5">{stats.completed}</div>
         </div>
-
-        {/* Unscheduled */}
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs space-y-1">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Needs Scheduling</div>
-          <div className="text-2xl font-black text-slate-700 font-mono">{stats.unscheduled}</div>
-          <div className="text-[11px] text-slate-400 font-medium">Zero pending schedules</div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Unscheduled</div>
+          <div className="text-xl font-black text-slate-700 font-mono tabular-nums mt-0.5">{stats.unscheduled}</div>
         </div>
       </div>
 
-      {/* ─── 3. FILTER TABS & SEARCH CONTROLS ───────────────────────────── */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        {/* Status Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 flex-1">
-          {[
-            { id: 'ALL', label: `All Machines (${stats.total})` },
-            { id: 'ACTIVE', label: `Scheduled (${stats.scheduled})` },
-            { id: 'OVERDUE', label: `Overdue (${stats.overdue})`, isRed: stats.overdue > 0 },
-            { id: 'DUE_SOON', label: `Due Soon (${stats.dueSoon})`, isAmber: stats.dueSoon > 0 },
-            { id: 'COMPLETED', label: `Completed (${stats.completed})` },
-          ].map((tab) => (
+      {/* ─── 2. FILTER & STATUS TAB BAR ─────────────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          {(
+            [
+              { id: 'ALL', label: `All (${stats.total})` },
+              { id: 'ACTIVE', label: `Active (${stats.scheduled})` },
+              { id: 'OVERDUE', label: `Overdue (${stats.overdue})`, tone: 'rose' },
+              { id: 'DUE_SOON', label: `Due Soon (${stats.dueSoon})`, tone: 'amber' },
+              { id: 'COMPLETED', label: `Completed (${stats.completed})`, tone: 'emerald' },
+            ] as Array<{ id: PpmCategory; label: string; tone?: 'rose' | 'amber' | 'emerald' }>
+          ).map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shrink-0 ${
                 activeTab === tab.id
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : tab.isRed
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : tab.tone === 'rose' && stats.overdue > 0
                   ? 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
-                  : tab.isAmber
+                  : tab.tone === 'amber' && stats.dueSoon > 0
                   ? 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-                  : 'bg-slate-50 text-slate-600 hover:bg-slate-100'
+                  : 'bg-slate-50 text-slate-600 border border-slate-200 hover:bg-slate-100'
               }`}
             >
               {tab.label}
@@ -555,25 +1066,30 @@ export default function PPMSchedulerPage() {
           ))}
         </div>
 
-        {/* Filters & Search */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Search */}
-          <div className="relative min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search M/C ID, model, tech..."
-              className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
-          </div>
+          <select
+            value={selectedCategory}
+            onChange={(e) => {
+              setSelectedCategory(e.target.value);
+              setSelectedType('ALL');
+              setSelectedLine('ALL');
+            }}
+            aria-label="Filter by Category"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+          >
+            <option value="ALL">All Categories</option>
+            {ASSET_CATEGORY_OPTIONS.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.label}
+              </option>
+            ))}
+          </select>
 
-          {/* Line Filter */}
           <select
             value={selectedLine}
             onChange={(e) => setSelectedLine(e.target.value)}
-            className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+            aria-label="Filter by Line"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
           >
             <option value="ALL">All Lines</option>
             {availableLines.map((l) => (
@@ -583,292 +1099,238 @@ export default function PPMSchedulerPage() {
             ))}
           </select>
 
-          {/* View Toggle */}
-          <div className="flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200">
-            <button
-              onClick={() => setViewMode('GRID')}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                viewMode === 'GRID' ? 'bg-white shadow-2xs text-indigo-600' : 'text-slate-400 hover:text-slate-700'
-              }`}
-              title="Grid Cards View"
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => setViewMode('TABLE')}
-              className={`p-1.5 rounded-lg transition cursor-pointer ${
-                viewMode === 'TABLE' ? 'bg-white shadow-2xs text-indigo-600' : 'text-slate-400 hover:text-slate-700'
-              }`}
-              title="Table View"
-            >
-              <ListFilter className="w-3.5 h-3.5" />
-            </button>
+          <select
+            value={selectedType}
+            onChange={(e) => setSelectedType(e.target.value)}
+            aria-label="Filter by Machine Type"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+          >
+            <option value="ALL">All Types</option>
+            {availableTypes.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+
+          <div className="relative min-w-[210px] flex-1 sm:flex-initial">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ID, model, brand, tech, task..."
+              className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+            />
           </div>
         </div>
       </div>
 
-      {/* ─── 4. MACHINERY FLEET DISPLAY (GRID OR TABLE) ───────────────── */}
-      {viewMode === 'GRID' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredMachines.map(({ machine, activePpm, ppmStatusCategory, diffDays }) => {
-            const isOverdue = ppmStatusCategory === 'OVERDUE';
-            const isDueSoon = ppmStatusCategory === 'DUE_SOON';
-            const isCompleted = ppmStatusCategory === 'COMPLETED';
-            const hasActivePpm = activePpm && activePpm.status !== 'COMPLETED';
+      {/* ─── 3. 12-MONTH PPM MATRIX TABLE ───────────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="font-bold text-slate-700 font-mono">
+              {selectedYear} Compliance Matrix ({filteredMachines.length} machines)
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-semibold">
+              <Check className="w-3.5 h-3.5" /> Done
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] text-rose-600 font-semibold">
+              <X className="w-3.5 h-3.5" /> Overdue
+            </span>
+            <span className="inline-flex items-center gap-1 text-[11px] text-amber-700 font-semibold">
+              <Check className="w-3.5 h-3.5" /> Scheduled
+            </span>
+          </div>
 
-            return (
-              <div
-                key={machine.id}
-                className={`bg-white rounded-2xl border transition-all duration-200 p-4 flex flex-col justify-between gap-3 shadow-2xs hover:shadow-md ${
-                  isOverdue
-                    ? 'border-rose-300 hover:border-rose-400'
-                    : isDueSoon
-                    ? 'border-amber-300 hover:border-amber-400'
-                    : 'border-slate-200 hover:border-indigo-300'
-                }`}
-              >
-                {/* Top: Machine ID & Category Visual */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center font-bold text-slate-800 text-xs border border-slate-200">
-                        <Wrench className="w-4 h-4 text-indigo-600" />
-                      </div>
-                      <div>
-                        <span className="font-mono font-black text-slate-900 text-sm block leading-tight">
-                          {machine.id}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-medium">
-                          {machine.unit || 'UNIT - 1'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Status Pill */}
-                    {isOverdue ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300 animate-pulse">
-                        Overdue by {Math.abs(diffDays)}d
-                      </span>
-                    ) : isDueSoon ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                        Due in {diffDays}d
-                      </span>
-                    ) : hasActivePpm ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        {activePpm.frequency} PPM
-                      </span>
-                    ) : isCompleted ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Completed
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-500 border border-slate-200">
-                        No Schedule
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Machine Specs & Location */}
-                  <div>
-                    <div className="text-xs font-bold text-slate-900 truncate">
-                      {machine.brand} {machine.model}
-                    </div>
-                    <div className="text-[11px] text-slate-500 truncate">
-                      {machine.typeName || machine.type || 'Apparel Sewing Machine'}
-                    </div>
-                  </div>
-
-                  <div className="text-[11px] text-slate-400 flex items-center gap-2 pt-1 border-t border-slate-100">
-                    <span>Line: <strong className="text-slate-700">{machine.currentLine || machine.area || 'Line 01'}</strong></span>
-                    <span>•</span>
-                    <span>Station: <strong className="text-slate-700">{machine.stationNo || 'Station 01'}</strong></span>
-                  </div>
-
-                  {/* Active PPM Details Card */}
-                  {hasActivePpm && (
-                    <div className={`p-2.5 rounded-xl border text-xs space-y-1 ${
-                      isOverdue
-                        ? 'bg-rose-50/60 border-rose-200 text-rose-950'
-                        : isDueSoon
-                        ? 'bg-amber-50/60 border-amber-200 text-amber-950'
-                        : 'bg-slate-50 border-slate-200 text-slate-900'
-                    }`}>
-                      <div className="font-semibold text-[11px] line-clamp-1">
-                        📋 {activePpm.task}
-                      </div>
-                      <div className="flex items-center justify-between text-[10px] text-slate-500 pt-0.5">
-                        <span>Due: <b className="text-slate-800">{activePpm.nextDue}</b></span>
-                        <span>Tech: <b className="text-indigo-600">{activePpm.assignedTo || 'Unassigned'}</b></span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Bottom Actions */}
-                <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenScheduleModal(machine, activePpm)}
-                    className="flex-1 py-1.5 px-3 rounded-xl text-xs font-bold bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-700 transition cursor-pointer flex items-center justify-center gap-1.5"
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>{hasActivePpm ? 'Update PPM' : 'Schedule PPM'}</span>
-                  </button>
-
-                  {hasActivePpm && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenCompleteModal(activePpm)}
-                      className="py-1.5 px-3 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs transition cursor-pointer flex items-center justify-center gap-1"
-                      title="Inspect & Sign Off Completed PPM"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Sign Off</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          <button
+            type="button"
+            onClick={() => setIsAutoScrollEnabled((prev) => !prev)}
+            className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+              isAutoScrollEnabled
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            {isAutoScrollEnabled ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+            <span>{isAutoScrollEnabled ? 'Auto-Scroll: ON' : 'Auto-Scroll'}</span>
+          </button>
         </div>
-      ) : (
-        /* TABLE VIEW */
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-2xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-400 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200">
+
+        <div
+          ref={tableViewportRef}
+          onMouseEnter={() => {
+            isHoveringTableRef.current = true;
+          }}
+          onMouseLeave={() => {
+            isHoveringTableRef.current = false;
+          }}
+          className="overflow-auto max-h-[640px]"
+        >
+          {filteredMachines.length === 0 ? (
+            <div className="py-16 text-center text-slate-400 space-y-2">
+              <ShieldCheck className="w-8 h-8 mx-auto text-slate-300" />
+              <p className="text-sm font-bold text-slate-600">No machinery matches the active filters</p>
+              <p className="text-xs">Try adjusting the Category, Line, Type, Status tab, or search input.</p>
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="sticky top-0 z-20 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="py-3 px-4">Machine ID</th>
-                  <th className="py-3 px-4">Brand / Model</th>
-                  <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4">Location</th>
-                  <th className="py-3 px-4">PPM Status</th>
-                  <th className="py-3 px-4">Scheduled Task</th>
-                  <th className="py-3 px-4">Next Due Date</th>
-                  <th className="py-3 px-4">Assigned Tech</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <th className="sticky left-0 z-30 bg-slate-50 border-r border-slate-200 py-3 px-4 min-w-[200px]">
+                    <div className="flex items-center gap-2.5">
+                      {isCustomSelectMode && (
+                        <input
+                          type="checkbox"
+                          checked={allFilteredSelected}
+                          onChange={toggleSelectAllFiltered}
+                          aria-label="Select all visible machines"
+                          className="w-4 h-4 accent-emerald-600 rounded cursor-pointer"
+                        />
+                      )}
+                      <span>Machine / Line</span>
+                    </div>
+                  </th>
+                  {MONTH_LABELS.map((m) => (
+                    <th key={m} className="py-3 px-2.5 text-center min-w-[54px]">
+                      {m}
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {filteredMachines.map(({ machine, activePpm, ppmStatusCategory, diffDays }) => {
-                  const isOverdue = ppmStatusCategory === 'OVERDUE';
-                  const isDueSoon = ppmStatusCategory === 'DUE_SOON';
-                  const hasActivePpm = activePpm && activePpm.status !== 'COMPLETED';
-
+              <tbody className="divide-y divide-slate-100">
+                {filteredMachines.map(({ machine, activePpm, category }) => {
+                  const rowMonths = monthlyStatusByMachine.get(machine.id) || [];
                   return (
-                    <tr key={machine.id} className="hover:bg-slate-50/70 transition">
-                      <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                        {machine.id}
-                      </td>
-                      <td className="py-3 px-4 font-medium text-slate-900">
-                        {machine.brand} {machine.model}
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 truncate max-w-[150px]">
-                        {machine.typeName || machine.type}
-                      </td>
-                      <td className="py-3 px-4 text-slate-500">
-                        {machine.currentLine || machine.area} • {machine.stationNo}
-                      </td>
-                      <td className="py-3 px-4">
-                        {isOverdue ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
-                            Overdue {Math.abs(diffDays)}d
-                          </span>
-                        ) : isDueSoon ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                            Due in {diffDays}d
-                          </span>
-                        ) : hasActivePpm ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            Scheduled
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-400">
-                            None
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-slate-800 max-w-[200px] truncate">
-                        {activePpm?.task || '—'}
-                      </td>
-                      <td className="py-3 px-4 font-mono font-bold text-slate-800">
-                        {activePpm?.nextDue || '—'}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-indigo-600">
-                        {activePpm?.assignedTo || 'Unassigned'}
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenScheduleModal(machine, activePpm)}
-                            className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-                          >
-                            Schedule
-                          </button>
-                          {hasActivePpm && (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenCompleteModal(activePpm)}
-                              className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition cursor-pointer"
-                            >
-                              Sign Off
-                            </button>
+                    <tr key={machine.id} className="hover:bg-emerald-50/40 transition group">
+                      <td className="sticky left-0 z-10 bg-white group-hover:bg-emerald-50/40 border-r border-slate-200 py-2.5 px-4 min-w-[200px]">
+                        <div className="flex items-start gap-2.5">
+                          {isCustomSelectMode && (
+                            <input
+                              type="checkbox"
+                              checked={customSelectedMachineIds.has(machine.id)}
+                              onChange={() => toggleMachineSelection(machine.id)}
+                              aria-label={`Select ${machine.id}`}
+                              className="w-4 h-4 mt-0.5 accent-emerald-600 rounded cursor-pointer shrink-0"
+                            />
                           )}
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-bold text-slate-900 truncate">
+                                {machine.id}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0 ${
+                                  category === 'OVERDUE'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : category === 'DUE_SOON'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : category === 'COMPLETED'
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : category === 'ACTIVE'
+                                    ? 'bg-indigo-100 text-indigo-700'
+                                    : 'bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                {category === 'NONE' ? 'Unsched' : category.replace('_', ' ')}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {machine.typeName || machine.type} · {machine.currentLine || 'Floor'}
+                            </div>
+                            <div className="flex items-center gap-1 pt-0.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => openSingleScheduleModal(machine, activePpm)}
+                                title={activePpm ? 'Edit PPM Schedule' : 'Schedule PPM'}
+                                className="px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Edit3 className="w-2.5 h-2.5" />
+                                <span>{activePpm ? 'Edit' : 'Schedule'}</span>
+                              </button>
+                              {activePpm && activePpm.status !== 'COMPLETED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => openCompleteModal(activePpm)}
+                                  title="Complete Active PPM"
+                                  className="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Check className="w-2.5 h-2.5" />
+                                  <span>Complete</span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setChecklistMachine(machine)}
+                                title="View 12-Month Activity Checklist"
+                                className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <CalendarDays className="w-2.5 h-2.5" />
+                                <span>Checklist</span>
+                              </button>
+                            </div>
+                          </div>
                         </div>
                       </td>
+                      {MONTH_LABELS.map((monthLabel, mIdx) => (
+                        <td key={monthLabel} className="py-2 px-1.5 text-center">
+                          <PpmStatusMark
+                            cell={rowMonths[mIdx] || { status: 'NONE' }}
+                            monthLabel={`${monthLabel} ${selectedYear}`}
+                            machineId={machine.id}
+                            onClick={() => setChecklistMachine(machine)}
+                          />
+                        </td>
+                      ))}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* ─── MODAL 1: SCHEDULE PPM FOR SINGLE MACHINE ─────────────────── */}
+      {/* ─── MODAL 1: SINGLE MACHINE SCHEDULE MODAL ─────────────────────── */}
       {isScheduleModalOpen && selectedMachineForSchedule && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="bg-slate-900 text-white p-5 flex items-center justify-between">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 p-5 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-md">
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center">
                   <CalendarCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold">Schedule Preventive Maintenance (PPM)</h3>
-                  <p className="text-[11px] text-slate-400">
-                    Machine {selectedMachineForSchedule.id} • {selectedMachineForSchedule.brand} {selectedMachineForSchedule.model}
+                  <h3 className="text-sm font-bold text-slate-900">Schedule Preventive Maintenance</h3>
+                  <p className="text-[11px] text-slate-500 font-mono">
+                    {selectedMachineForSchedule.id} · {selectedMachineForSchedule.brand} {selectedMachineForSchedule.model}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsScheduleModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-white/10 transition cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSubmitSingleSchedule} className="p-5 space-y-4 text-xs">
-              {/* Routine Task Description */}
               <div className="space-y-1">
                 <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                  PPM Overhaul Task Description *
+                  Task Name *
                 </label>
                 <input
                   type="text"
+                  required
                   value={taskName}
                   onChange={(e) => setTaskName(e.target.value)}
-                  required
-                  placeholder="e.g. Monthly Looper &amp; Rotary Hook Timing Overhaul"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
-              {/* Frequency & Interval */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700 uppercase tracking-wider block">
@@ -885,50 +1347,58 @@ export default function PPMSchedulerPage() {
                       d.setDate(d.getDate() + days);
                       setNextDueDate(toDateKey(d));
                     }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 outline-none cursor-pointer"
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 outline-none cursor-pointer"
                   >
-                    <option value="Weekly">Weekly Routine (7 Days)</option>
-                    <option value="Monthly">Monthly Overhaul (30 Days)</option>
-                    <option value="6-Month">6-Month Deep Service (180 Days)</option>
+                    <option value="Weekly">Weekly (7d)</option>
+                    <option value="Monthly">Monthly (30d)</option>
+                    <option value="6-Month">6-Month (180d)</option>
                   </select>
                 </div>
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                    Next Due Date *
+                    Interval Days *
                   </label>
                   <input
-                    type="date"
-                    value={nextDueDate}
-                    onChange={(e) => setNextDueDate(e.target.value)}
+                    type="number"
+                    min={1}
+                    max={365}
                     required
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 outline-none"
-                  >
-                  </input>
+                    value={intervalDays}
+                    onChange={(e) => setIntervalDays(Number(e.target.value) || 30)}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold font-mono text-slate-800 outline-none"
+                  />
                 </div>
               </div>
 
-              {/* Assign to Technician across All Units */}
               <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                    Assign In-Charge Technician (All Units)
-                  </label>
-                  <span className="text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
-                    {techUsers.length} available
-                  </span>
-                </div>
+                <label className="font-bold text-slate-700 uppercase tracking-wider block">
+                  Next Due Date *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={nextDueDate}
+                  onChange={(e) => setNextDueDate(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-semibold text-slate-800 outline-none"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700 uppercase tracking-wider block">
+                  Assigned Technician
+                </label>
                 <select
                   value={assignedTechnician}
                   onChange={(e) => setAssignedTechnician(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 outline-none cursor-pointer"
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 outline-none cursor-pointer"
                 >
-                  <option value="">-- Select In-Charge Technician (All Units) --</option>
-                  {Object.entries(groupedTechnicians).map(([unitGroup, techs]) => (
-                    <optgroup key={unitGroup} label={`📍 ${unitGroup}`}>
-                      {techs.map((t: any) => (
-                        <option key={t.uid || t.id || t.name} value={t.name}>
-                          {t.name} ({t.role || 'Mechanic'}) • {t.unit || unitGroup}
+                  <option value="">-- Unassigned (Floor Pool) --</option>
+                  {Object.entries(groupedTechnicians).map(([unitName, techs]) => (
+                    <optgroup key={unitName} label={unitName}>
+                      {techs.map((t) => (
+                        <option key={t.uid || t.name} value={t.name}>
+                          {t.name} ({t.role})
                         </option>
                       ))}
                     </optgroup>
@@ -936,22 +1406,20 @@ export default function PPMSchedulerPage() {
                 </select>
               </div>
 
-              {/* Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+              <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsScheduleModalOpen(false)}
-                  className="px-4 py-2 rounded-xl font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-slate-600 font-semibold hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingSchedule}
-                  className="px-5 py-2.5 rounded-xl font-bold bg-amber-500 hover:bg-amber-600 text-white transition shadow-lg shadow-amber-500/25 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold cursor-pointer"
                 >
-                  <CalendarCheck className="w-4 h-4" />
-                  <span>{isSubmittingSchedule ? 'Scheduling...' : 'Confirm PPM Schedule'}</span>
+                  {isSubmittingSchedule ? 'Saving...' : 'Save Schedule'}
                 </button>
               </div>
             </form>
@@ -959,53 +1427,102 @@ export default function PPMSchedulerPage() {
         </div>
       )}
 
-      {/* ─── MODAL 2: BULK SCHEDULE PPM FOR EVERY MACHINE ───────────────── */}
+      {/* ─── MODAL 2: BULK SCHEDULE MODAL ───────────────────────────────── */}
       {isBulkModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 text-white p-5 flex items-center justify-between">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 p-5 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center shadow-md">
-                  <Sparkles className="w-5 h-5 text-amber-300" />
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center">
+                  <Sparkles className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold">Schedule PPM for Every Machine</h3>
-                  <p className="text-[11px] text-indigo-200">
-                    Auto-generate preventive schedules for {filteredMachines.length} machinery assets in current view
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {bulkTargetMode === 'CUSTOM'
+                      ? `Custom Selected Machines (${modalTargetMachines.length})`
+                      : `Bulk Schedule PPM (${modalTargetMachines.length})`}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Generate preventive work orders across selected equipment
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsBulkModalOpen(false)}
-                className="p-1.5 text-indigo-200 hover:text-white rounded-xl hover:bg-white/10 transition cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSubmitBulkSchedule} className="p-5 space-y-4 text-xs">
-              <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-2xl text-indigo-950 font-medium">
-                This will automatically attach a new preventative maintenance work order to all <b>{filteredMachines.length} filtered machines</b> ({selectedUnit === 'ALL' ? 'All Units' : selectedUnit}).
-              </div>
+              {bulkTargetMode === 'CUSTOM' ? (
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-900 font-semibold">
+                  Custom Selected Machines (<span className="font-mono font-bold">{modalTargetMachines.length}</span>): ready for batch PPM scheduling.
+                </div>
+              ) : (
+                <div className="space-y-3 p-3.5 bg-slate-50 border border-slate-200 rounded-2xl">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Target Scope ({modalTargetMachines.length} matching machines)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={bulkSelectedType}
+                      onChange={(e) => setBulkSelectedType(e.target.value)}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
+                    >
+                      <option value="ALL">All Types</option>
+                      {availableTypes.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={bulkSelectedCategory}
+                      onChange={(e) => {
+                        setBulkSelectedCategory(e.target.value);
+                        setBulkSelectedLine('ALL');
+                      }}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
+                    >
+                      <option value="ALL">All Categories</option>
+                      {ASSET_CATEGORY_OPTIONS.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={bulkSelectedLine}
+                      onChange={(e) => setBulkSelectedLine(e.target.value)}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
+                    >
+                      <option value="ALL">All Lines</option>
+                      {availableLines.map((l) => (
+                        <option key={l} value={l}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
 
-              {/* Bulk Task Name */}
               <div className="space-y-1">
                 <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                  Routine Title *
+                  Task Name *
                 </label>
                 <input
                   type="text"
+                  required
                   value={bulkTaskName}
                   onChange={(e) => setBulkTaskName(e.target.value)}
-                  required
-                  placeholder="e.g. Monthly Machinery Lubrication &amp; Mechanical Timing Inspection"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
-              {/* Bulk Frequency & Start Date */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700 uppercase tracking-wider block">
@@ -1022,45 +1539,43 @@ export default function PPMSchedulerPage() {
                       d.setDate(d.getDate() + days);
                       setBulkStartDate(toDateKey(d));
                     }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 outline-none cursor-pointer"
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 outline-none"
                   >
-                    <option value="Weekly">Weekly Routine (7 Days)</option>
-                    <option value="Monthly">Monthly Overhaul (30 Days)</option>
-                    <option value="6-Month">6-Month Deep Service (180 Days)</option>
+                    <option value="Weekly">Weekly (7d)</option>
+                    <option value="Monthly">Monthly (30d)</option>
+                    <option value="6-Month">6-Month (180d)</option>
                   </select>
                 </div>
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                    Initial Target Due Date *
+                    Next Due Date *
                   </label>
                   <input
                     type="date"
+                    required
                     value={bulkStartDate}
                     onChange={(e) => setBulkStartDate(e.target.value)}
-                    required
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 outline-none"
-                  >
-                  </input>
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-semibold text-slate-800 outline-none"
+                  />
                 </div>
               </div>
 
-              {/* Bulk Assign Technician */}
               <div className="space-y-1">
                 <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                  Default Lead Technician (Optional)
+                  Assign Lead Technician (Optional)
                 </label>
                 <select
                   value={bulkAssignedTechnician}
                   onChange={(e) => setBulkAssignedTechnician(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 outline-none cursor-pointer"
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 outline-none"
                 >
-                  <option value="">-- Leave Unassigned / Floor Dispatch Later --</option>
-                  {Object.entries(groupedTechnicians).map(([unitGroup, techs]) => (
-                    <optgroup key={unitGroup} label={`📍 ${unitGroup}`}>
-                      {techs.map((t: any) => (
-                        <option key={t.uid || t.id || t.name} value={t.name}>
-                          {t.name} ({t.role || 'Mechanic'}) • {t.unit || unitGroup}
+                  <option value="">-- Unassigned (Floor Pool) --</option>
+                  {Object.entries(groupedTechnicians).map(([unitName, techs]) => (
+                    <optgroup key={unitName} label={unitName}>
+                      {techs.map((t) => (
+                        <option key={t.uid || t.name} value={t.name}>
+                          {t.name} ({t.role})
                         </option>
                       ))}
                     </optgroup>
@@ -1068,22 +1583,22 @@ export default function PPMSchedulerPage() {
                 </select>
               </div>
 
-              {/* Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+              <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsBulkModalOpen(false)}
-                  className="px-4 py-2 rounded-xl font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-slate-600 font-semibold hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingBulk || filteredMachines.length === 0}
-                  className="px-5 py-2.5 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-lg shadow-indigo-600/25 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  disabled={isSubmittingBulk || modalTargetMachines.length === 0}
+                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>{isSubmittingBulk ? 'Generating Schedules...' : `Generate PPM for All (${filteredMachines.length})`}</span>
+                  {isSubmittingBulk
+                    ? 'Scheduling...'
+                    : `Create ${modalTargetMachines.length} Schedules`}
                 </button>
               </div>
             </form>
@@ -1091,27 +1606,107 @@ export default function PPMSchedulerPage() {
         </div>
       )}
 
-      {/* ─── MODAL 3: COMPLETE PPM WORK ORDER WITH PROOF ──────────────── */}
+      {/* ─── MODAL 3: MACHINE ACTIVITY CHECKLIST MODAL ──────────────────── */}
+      {checklistMachine && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setChecklistMachine(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-5xl w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 p-5 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
+                  <ClipboardList className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Machine Activity Checklist — {checklistMachine.id} ({selectedYear})
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    {checklistMachine.typeName || checklistMachine.type} · {checklistMachine.currentLine || 'Floor'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setChecklistMachine(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left border-collapse text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="py-2.5 px-3 w-12 text-center">S.No.</th>
+                    <th className="py-2.5 px-3 min-w-[260px]">Activity</th>
+                    {MONTH_LABELS.map((m) => (
+                      <th key={m} className="py-2.5 px-2 text-center">
+                        {m}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {MONTHLY_PPM_ACTIVITIES.map((activity, idx) => {
+                    const rowMonths = monthlyStatusByMachine.get(checklistMachine.id) || [];
+                    return (
+                      <tr key={activity} className="hover:bg-slate-50/70">
+                        <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-500">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-slate-800">{activity}</td>
+                        {MONTH_LABELS.map((m, mIdx) => {
+                          const cell = rowMonths[mIdx] || { status: 'NONE' };
+                          return (
+                            <td key={m} className="py-2 px-1.5 text-center">
+                              {cell.status === 'DONE' ? (
+                                <Check className="w-4 h-4 text-emerald-600 mx-auto" />
+                              ) : cell.status === 'OVERDUE' ? (
+                                <X className="w-4 h-4 text-rose-500 mx-auto" />
+                              ) : cell.status === 'UPCOMING' ? (
+                                <Clock className="w-3.5 h-3.5 text-amber-500 mx-auto" />
+                              ) : (
+                                <span className="text-slate-300 font-mono">—</span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL 4: COMPLETE PPM MODAL ────────────────────────────────── */}
       {isCompleteModalOpen && selectedPpmForComplete && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="bg-emerald-950 text-white p-5 flex items-center justify-between">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-safe shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="sticky top-0 z-10 bg-white border-b border-slate-200 p-5 flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-md">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
                   <CheckCheck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold">Complete &amp; Sign Off PPM Routine</h3>
-                  <p className="text-[11px] text-emerald-300 font-mono">
-                    {selectedPpmForComplete.id} • Machine {selectedPpmForComplete.machineId}
+                  <h3 className="text-sm font-bold text-slate-900">Complete &amp; Sign Off PPM Routine</h3>
+                  <p className="text-[11px] text-emerald-700 font-mono font-semibold">
+                    {selectedPpmForComplete.id} · {selectedPpmForComplete.machineId}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCompleteModalOpen(false)}
-                className="p-1.5 text-emerald-300 hover:text-white rounded-xl hover:bg-white/10 transition cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1119,40 +1714,49 @@ export default function PPMSchedulerPage() {
 
             <form onSubmit={handleSubmitCompletePPM} className="p-5 space-y-4 text-xs">
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
-                <div className="font-bold text-slate-800">
-                  {selectedPpmForComplete.task}
-                </div>
-                <div className="text-[11px] text-slate-500 flex items-center justify-between">
-                  <span>Frequency: {selectedPpmForComplete.frequency}</span>
-                  <span>Target Due: {selectedPpmForComplete.nextDue}</span>
+                <div className="font-bold text-slate-800">{selectedPpmForComplete.task}</div>
+                <div className="text-[11px] text-slate-500 flex justify-between font-mono">
+                  <span>{selectedPpmForComplete.frequency}</span>
+                  <span>Due: {selectedPpmForComplete.nextDue}</span>
                 </div>
               </div>
 
-              {/* Duration in Minutes */}
               <div className="space-y-1">
                 <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                  Work Duration (Minutes) *
+                  Actual Duration (Minutes) *
                 </label>
                 <input
                   type="number"
-                  min="5"
-                  max="480"
-                  value={completionDuration}
-                  onChange={(e) => setCompletionDuration(parseInt(e.target.value) || 30)}
+                  min={5}
+                  max={480}
                   required
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold font-mono text-slate-800 outline-none"
+                  value={completionDuration}
+                  onChange={(e) => setCompletionDuration(Number(e.target.value) || 30)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-800 outline-none"
                 />
               </div>
 
-              {/* Photo Proof Upload */}
               <div className="space-y-1">
                 <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                  Inspection / Overhaul Photo Proof
+                  Completion Notes
+                </label>
+                <textarea
+                  rows={3}
+                  value={completionNotes}
+                  onChange={(e) => setCompletionNotes(e.target.value)}
+                  placeholder="Observations, parts lubricated, calibration notes..."
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-slate-700 uppercase tracking-wider block">
+                  Optional Photo Proof
                 </label>
                 <div className="flex items-center gap-3">
                   <label className="flex-1 py-2.5 px-3 bg-slate-50 hover:bg-slate-100 border border-slate-300 border-dashed rounded-xl cursor-pointer text-center text-slate-600 transition flex items-center justify-center gap-2">
                     <Camera className="w-4 h-4 text-slate-500" />
-                    <span>Upload Machine Proof Image</span>
+                    <span>Upload Proof Photo</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -1163,46 +1767,27 @@ export default function PPMSchedulerPage() {
                   {completionProofImg && (
                     <div className="w-12 h-12 rounded-xl overflow-hidden border border-slate-200 shrink-0">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={completionProofImg}
-                        alt="Proof"
-                        className="w-full h-full object-cover"
-                      />
+                      <img src={completionProofImg} alt="PPM Proof" className="w-full h-full object-cover" />
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Technician Service Notes */}
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 uppercase tracking-wider block">
-                  Technician Service Notes
-                </label>
-                <textarea
-                  rows={3}
-                  value={completionNotes}
-                  onChange={(e) => setCompletionNotes(e.target.value)}
-                  placeholder="e.g. Cleaned needle plate lint, flushed oil sump, adjusted looper timing..."
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 outline-none"
-                />
-              </div>
-
-              {/* Actions */}
-              <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-slate-100">
+              <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsCompleteModalOpen(false)}
-                  className="px-4 py-2 rounded-xl font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                  className="px-4 py-2 rounded-xl text-slate-600 font-semibold hover:bg-slate-100 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSubmittingComplete}
-                  className="px-5 py-2.5 rounded-xl font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-lg shadow-emerald-600/25 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold cursor-pointer flex items-center gap-1.5"
                 >
                   <CheckCheck className="w-4 h-4" />
-                  <span>{isSubmittingComplete ? 'Signing Off...' : 'Complete & Sign Off'}</span>
+                  <span>{isSubmittingComplete ? 'Signing Off...' : 'Sign Off PPM'}</span>
                 </button>
               </div>
             </form>

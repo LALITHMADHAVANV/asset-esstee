@@ -2,6 +2,17 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
+export function toIstDateKey(input: string | Date): string {
+  const date = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
 interface NavContextType {
   isNavHidden: boolean;
   toggleNav: () => void;
@@ -11,6 +22,12 @@ interface NavContextType {
   setIsMobileOpen: (open: boolean) => void;
   openMobileNav: () => void;
   closeMobileNav: () => void;
+  selectedUnit: string;
+  setSelectedUnit: (unit: string) => void;
+  ticketDate: string;
+  setTicketDate: (date: string) => void;
+  refreshTick: number;
+  triggerRefresh: () => void;
 }
 
 const NavContext = createContext<NavContextType>({
@@ -22,11 +39,20 @@ const NavContext = createContext<NavContextType>({
   setIsMobileOpen: () => {},
   openMobileNav: () => {},
   closeMobileNav: () => {},
+  selectedUnit: 'All Units',
+  setSelectedUnit: () => {},
+  ticketDate: '',
+  setTicketDate: () => {},
+  refreshTick: 0,
+  triggerRefresh: () => {},
 });
 
 export function NavProvider({ children }: { children: React.ReactNode }) {
   const [isNavHidden, setIsNavHidden] = useState<boolean>(false);
   const [isMobileOpen, setIsMobileOpen] = useState<boolean>(false);
+  const [selectedUnit, setSelectedUnit] = useState<string>('All Units');
+  const [ticketDate, setTicketDate] = useState<string>('');
+  const [refreshTick, setRefreshTick] = useState<number>(0);
 
   // Keep navbar open and clear any old collapsed state
   useEffect(() => {
@@ -53,6 +79,7 @@ export function NavProvider({ children }: { children: React.ReactNode }) {
 
   const openMobileNav = useCallback(() => setIsMobileOpen(true), []);
   const closeMobileNav = useCallback(() => setIsMobileOpen(false), []);
+  const triggerRefresh = useCallback(() => setRefreshTick((n) => n + 1), []);
 
   return (
     <NavContext.Provider
@@ -65,6 +92,12 @@ export function NavProvider({ children }: { children: React.ReactNode }) {
         setIsMobileOpen,
         openMobileNav,
         closeMobileNav,
+        selectedUnit,
+        setSelectedUnit,
+        ticketDate,
+        setTicketDate,
+        refreshTick,
+        triggerRefresh,
       }}
     >
       {children}

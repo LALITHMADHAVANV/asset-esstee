@@ -1436,6 +1436,25 @@ export async function createPPMSchedule(schedule: PPMSchedule): Promise<void> {
   }
 }
 
+export async function createBulkPPMSchedules(schedules: PPMSchedule[]): Promise<void> {
+  if (schedules.length === 0) return;
+  const currentSchedules = getLocal<PPMSchedule[]>(STORAGE_KEYS.PPM, []);
+  const newIdSet = new Set(schedules.map((s) => s.id));
+  const updatedSchedules = [...schedules, ...currentSchedules.filter((s) => !newIdSet.has(s.id))];
+  setLocal(STORAGE_KEYS.PPM, updatedSchedules);
+  notifyLocal('ppm', updatedSchedules);
+
+  try {
+    await apiFetch('/api/ppm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(schedules),
+    });
+  } catch (e) {
+    console.error('MongoDB createBulkPPMSchedules error:', e);
+  }
+}
+
 /* ======================================================================
    MONTHLY INDENTS & CRITICAL CEO REQUISITIONS (MongoDB via /api/requisitions)
    ====================================================================== */

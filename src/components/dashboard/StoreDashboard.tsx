@@ -971,7 +971,7 @@ export function StoreDashboard({
                 filteredIssues.map((r, idx) => {
                   const d = new Date(r.date);
                   return (
-                    <tr key={r.id} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
+                    <tr key={r.id} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition">
                       <td className="py-2 px-3 text-center border-r border-slate-200 text-slate-400 font-mono text-[11px]">
                         {idx + 1}
                       </td>
@@ -1171,7 +1171,7 @@ export function StoreDashboard({
                   const totalLineVal = (p.stock || 0) * (p.unitCost || 0);
 
                   return (
-                    <tr key={p.partId} className="hover:bg-blue-50/60 even:bg-slate-50/40 transition">
+                    <tr key={p.partId} className="hover:bg-emerald-50/50 even:bg-slate-50/40 transition">
                       <td className="py-2 px-3 text-center border-r border-slate-200 text-slate-400 font-mono text-[11px]">
                         {idx + 1}
                       </td>

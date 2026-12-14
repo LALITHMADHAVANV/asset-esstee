@@ -497,9 +497,9 @@ export function EditAssetModal({ isOpen, onClose, asset, onSave }: EditAssetModa
                 >
                   <option value="ACTIVE" className="text-emerald-700 font-bold">🟢 ACTIVE (Running in Production)</option>
                   <option value="IDLE" className="text-amber-700 font-bold">🟡 IDLE (Standby on Line)</option>
-                  <option value="BUFFER" className="text-blue-700 font-bold">🔵 BUFFER (Workshop Standby)</option>
+                  <option value="BUFFER" className="text-indigo-700 font-bold">BUFFER (Workshop Standby)</option>
                   <option value="BREAKDOWN" className="text-rose-700 font-bold">🔴 BREAKDOWN (Fault Reported)</option>
-                  <option value="UNDER_MAINTENANCE" className="text-orange-700 font-bold">🟠 UNDER MAINTENANCE</option>
+                  <option value="UNDER_MAINTENANCE" className="text-amber-700 font-bold">UNDER MAINTENANCE</option>
                   <option value="SCRAP" className="text-slate-600 font-bold">⚫ SCRAP (Decommissioned)</option>
                 </select>
               </div>
