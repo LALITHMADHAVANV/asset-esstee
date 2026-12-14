@@ -33,7 +33,7 @@ import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/uni
 import { EditAssetModal } from '@/components/asset/EditAssetModal';
 import plantAssetsSeed from '@/data/plantAssetsSeed.json';
 import AllowancePage from '@/app/dashboard/allowance/page';
-import HistoryPage from '@/app/dashboard/history/page';
+import { HistoryView } from '@/app/dashboard/history/HistoryView';
 
 // Main asset categories
 type MainCategory = 'MACHINE' | 'FURNITURE' | 'UTILITY' | 'VEHICLE' | 'APPLIANCES';
@@ -525,7 +525,7 @@ function AssetsPageContent() {
             }`}
         >
           <History className={`w-4 h-4 ${activeMainTab === 'HISTORY' ? 'text-emerald-600' : 'text-slate-400'}`} />
-          <span>History</span>
+          <span>Asset History</span>
         </button>
       </div>
 
@@ -537,7 +537,7 @@ function AssetsPageContent() {
 
       {activeMainTab === 'HISTORY' && (
         <div className="pt-1 animate-in fade-in duration-200">
-          <HistoryPage />
+          <HistoryView assetOnly />
         </div>
       )}
 
