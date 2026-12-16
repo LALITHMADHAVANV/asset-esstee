@@ -1916,45 +1916,7 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
           Correct the id field in the imported machines collection to include these assets.
         </div>
       )}
-      {/* 1. Page Header & Personnel Quick Link */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0 shadow-2xs">
-            <Activity className="w-4 h-4" />
-          </div>
-          <div>
-            <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
-              Completed TNAs: Issues &amp; PPM History Archive
-            </h1>
-            <p className="text-[11px] text-slate-500">
-              Completed history of breakdown repair issues, resolved machine downtime, and executed PPM overhauls
-            </p>
-          </div>
-        </div>
-
-        {/* Navigation & Toggle Controls */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Link
-            href="/dashboard/active-tna"
-            className="h-8 px-3 text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
-          >
-            <Clock className="w-3.5 h-3.5 text-amber-600" />
-            <span>Active TNAs</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => setIsBulkQrModalOpen(true)}
-            className="h-8 px-3 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
-            title="Print Bulk QR Codes for machinery & assets"
-          >
-            <QrCode className="w-3.5 h-3.5" />
-            <Printer className="w-3.5 h-3.5" />
-            <span>Print Bulk QR</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. Unified Responsive Filter & Grouping Toolbar */}
+      {/* 1. Unified Responsive Filter & Grouping Toolbar */}
       <div className="bg-white rounded-xl border border-slate-200 p-2.5 sm:p-3 shadow-2xs space-y-2.5">
         {/* Row 1: Search & Quick Bar (Row count, Collapse, In-charge, Export) */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">

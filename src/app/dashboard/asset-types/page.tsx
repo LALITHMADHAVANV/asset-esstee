@@ -21,7 +21,6 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Building,
   IndianRupee,
   History,
 } from 'lucide-react';
@@ -543,83 +542,6 @@ function AssetsPageContent() {
 
       {activeMainTab === 'ASSET' && (
         <div className="space-y-5 animate-in fade-in duration-200">
-          {/* Top Header Card */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-xs">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                <Boxes className="w-6 h-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 mb-0.5">
-                  <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-                    Asset Master Registry
-                  </h1>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                    Official Plant Data ({allItems.length} Assets)
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500">
-                  Plant equipment catalog reflecting official unit machine types, serials, and locations from plant records.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <Link
-                href="/dashboard/machines"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white transition cursor-pointer shadow-xs"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Register New Asset</span>
-              </Link>
-            </div>
-          </div>
-
-          {/* ─── UNIT SWITCHER BAR (Admin Switcher / Personnel Facility Locked) ─── */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-4 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shrink-0">
-                <Building className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-slate-900">Plant Facility:</span>
-                  <span className="text-xs font-black text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200">
-                    {isAdmin ? (selectedPlant === 'ALL' ? 'Entire Plant (All Units)' : selectedPlant) : effectiveUnit}
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-mono hidden sm:inline">
-                    • {unitScopedItems.length} Assets Loaded
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  {isAdmin
-                    ? 'Switch between Unit 1 and Unit 2 to inspect plant-specific machine types, categories, and serial numbers.'
-                    : `Viewing official asset registry for ${effectiveUnit}. Facility scope is locked to your assigned operational unit.`}
-                </p>
-              </div>
-            </div>
-
-            {isAdmin ? (
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-semibold text-slate-500 hidden sm:inline">Switch Unit:</span>
-                <select
-                  value={selectedPlant}
-                  onChange={(e) => handlePlantChange(e.target.value)}
-                  className="text-xs font-bold bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer transition shadow-2xs"
-                >
-                  <option value="ALL">All Units ({allUnitsCount})</option>
-                  <option value="UNIT - 1">UNIT - 1 ({unit1Count})</option>
-                  <option value="UNIT-2">UNIT-2 ({unit2Count})</option>
-                </select>
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 px-3 py-2 bg-indigo-50 border border-indigo-200/80 rounded-xl text-xs font-bold text-indigo-700">
-                <Building className="w-4 h-4 text-indigo-600" />
-                <span>Facility Locked: {effectiveUnit}</span>
-              </div>
-            )}
-          </div>
-
           {/* 1. Category Selector Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2">
             {categoriesConfig.map((cat) => {

@@ -45,8 +45,8 @@ import { Machine, AssetCategory, RepairTicket, PPMSchedule } from '@/types/cmms'
 import { subscribeMachines, subscribeRepairs, subscribePPMSchedules } from '@/lib/services/cmmsService';
 import { formatAssetLocation } from '@/lib/formatters';
 
-// Standard 4 categories requested
-type MainCategory = 'MACHINE' | 'FURNITURE' | 'UTILITY' | 'VEHICLE';
+// Standard 5 categories
+type MainCategory = 'MACHINE' | 'FURNITURE' | 'UTILITY' | 'APPLIANCES' | 'VEHICLE';
 
 type MachineSubtype =
   | 'ALL'
@@ -96,6 +96,7 @@ interface AssetItem {
   chairSpecificType?: ChairSpecificType;
   utilitySubtype?: UtilitySubtype;
   vehicleSubtype?: VehicleSubtype;
+  applianceTypeName?: string;
   purchaseDate: string;
   age: string;
   relocation: string; // Now occupied location / line & station
@@ -699,6 +700,9 @@ function getAssetSubCategory(item: AssetItem): string {
     if (item.utilitySubtype === 'CAMERA') return 'CCTV Surveillance Camera';
     return 'Electrical Utility';
   }
+  if (item.category === 'APPLIANCES') {
+    return item.applianceTypeName || 'Appliances';
+  }
   if (item.category === 'VEHICLE') {
     if (item.vehicleSubtype === 'CAR') return 'Pool Car';
     if (item.vehicleSubtype === 'AUTO') return 'Passenger Auto';
@@ -731,11 +735,12 @@ function isItemRelocated(item: AssetItem, liveMachines: Machine[] = []): boolean
   return false;
 }
 
-// Helper to map AssetCategory to the 4 main groups
+// Helper to map AssetCategory to the 5 main groups
 function mapToMainCategory(cat?: AssetCategory): MainCategory {
   if (!cat) return 'MACHINE';
   if (cat === 'MACHINE') return 'MACHINE';
   if (cat === 'FURNITURE' || cat === 'TABLE' || cat === 'CHAIR') return 'FURNITURE';
+  if (cat === 'APPLIANCES') return 'APPLIANCES';
   if (cat === 'VEHICLE') return 'VEHICLE';
   return 'UTILITY';
 }
@@ -780,6 +785,11 @@ function getAllowanceData(
     baseAllowance = 7000 + (seed % 8) * 1200; // ₹7,000 - ₹15,400
     if (!(typeof actualCost === 'number' && actualCost > 0)) {
       purchasePrice = 14000 + (seed % 12) * 4500; // ₹14,000 - ₹63,500
+    }
+  } else if (category === 'APPLIANCES') {
+    baseAllowance = 6000 + (seed % 8) * 1000; // ₹6,000 - ₹13,000
+    if (!(typeof actualCost === 'number' && actualCost > 0)) {
+      purchasePrice = 15000 + (seed % 12) * 5000; // ₹15,000 - ₹70,000
     }
   } else if (category === 'VEHICLE') {
     baseAllowance = 24000 + (seed % 12) * 2000; // ₹24,000 - ₹46,000
@@ -1008,6 +1018,8 @@ export default function AllowancePage() {
           ? 'Furniture'
           : cat === 'UTILITY'
           ? 'Electrical Utilities'
+          : cat === 'APPLIANCES'
+          ? 'Appliances'
           : 'Vehicle';
 
       const occupied = formatAssetLocation(m);
@@ -1018,6 +1030,7 @@ export default function AllowancePage() {
       let cType: ChairSpecificType | undefined;
       let uSubtype: UtilitySubtype | undefined;
       let vSubtype: VehicleSubtype | undefined;
+      let applianceTypeName: string | undefined;
 
       if (cat === 'MACHINE') {
         mSubtype = detectMachineSubtype(m.name || '', m.typeName || m.type || '', m.id);
@@ -1028,6 +1041,8 @@ export default function AllowancePage() {
         cType = detected.chairType;
       } else if (cat === 'UTILITY') {
         uSubtype = detectUtilitySubtype(m.name || '', m.typeName || m.type || '', m.id);
+      } else if (cat === 'APPLIANCES') {
+        applianceTypeName = m.typeName || m.type || 'Appliances';
       } else if (cat === 'VEHICLE') {
         vSubtype = detectVehicleSubtype(m.name || '', m.typeName || m.type || '', m.id);
       }
@@ -1044,6 +1059,7 @@ export default function AllowancePage() {
         chairSpecificType: cType,
         utilitySubtype: uSubtype,
         vehicleSubtype: vSubtype,
+        applianceTypeName,
         purchaseDate: m.purchaseDate || new Date().toISOString().slice(0, 10),
         age: m.ageYears ? `${m.ageYears.toFixed(1)} yrs` : calculateAge(m.purchaseDate),
         relocation: occupied,
@@ -1107,12 +1123,13 @@ export default function AllowancePage() {
     };
   }, [allItems]);
 
-  // Counts for each of the 4 categories
+  // Counts for each of the 5 categories
   const categoryCounts = useMemo(() => {
     return {
       MACHINE: allItems.filter((i) => i.category === 'MACHINE').length,
       FURNITURE: allItems.filter((i) => i.category === 'FURNITURE').length,
       UTILITY: allItems.filter((i) => i.category === 'UTILITY').length,
+      APPLIANCES: allItems.filter((i) => i.category === 'APPLIANCES').length,
       VEHICLE: allItems.filter((i) => i.category === 'VEHICLE').length,
     };
   }, [allItems]);
@@ -1130,6 +1147,7 @@ export default function AllowancePage() {
       MACHINE: calc('MACHINE'),
       FURNITURE: calc('FURNITURE'),
       UTILITY: calc('UTILITY'),
+      APPLIANCES: calc('APPLIANCES'),
       VEHICLE: calc('VEHICLE'),
       OVERALL: {
         totalAllowance: allItems.reduce((acc, curr) => acc + (curr.monthlyAllowance || 0), 0),
@@ -1346,6 +1364,20 @@ export default function AllowancePage() {
 
   // Handle clicking Category cards
   const handleCategoryClick = (cat: MainCategory) => {
+    if (cat === 'APPLIANCES') {
+      setSelectedCategory((prev) => (prev === 'APPLIANCES' ? 'ALL' : 'APPLIANCES'));
+      setActiveDrawer('NONE');
+      setSubCategoryFilter('ALL');
+      setLocationFilter('ALL');
+      setSelectedMachineSubtype('ALL');
+      setSelectedFurnitureSubtype('ALL');
+      setSelectedTableType('ALL');
+      setSelectedChairType('ALL');
+      setSelectedUtilitySubtype('ALL');
+      setSelectedVehicleSubtype('ALL');
+      return;
+    }
+
     if (selectedCategory === cat && activeDrawer === cat) {
       setActiveDrawer('NONE');
     } else {
@@ -1631,6 +1663,11 @@ export default function AllowancePage() {
           subtitle: 'Air conditioners, high-bay lights, fans & CCTV',
           icon: Zap,
         },
+        APPLIANCES: {
+          title: 'Appliances & IT Assets',
+          subtitle: 'Laptops, TVs, printers & other appliances',
+          icon: Cpu,
+        },
         VEHICLE: {
           title: 'Vehicle Fleet & Transport',
           subtitle: 'Cars, passenger autos, tempos, lorries & buses',
@@ -1638,7 +1675,7 @@ export default function AllowancePage() {
         },
       };
 
-      return (['MACHINE', 'FURNITURE', 'UTILITY', 'VEHICLE'] as MainCategory[])
+      return (['MACHINE', 'FURNITURE', 'UTILITY', 'APPLIANCES', 'VEHICLE'] as MainCategory[])
         .filter((cat) => groups[cat] && groups[cat]!.length > 0)
         .map((cat) => {
           const items = groups[cat]!;
@@ -1928,6 +1965,19 @@ export default function AllowancePage() {
       isOpen: activeDrawer === 'UTILITY',
     },
     {
+      id: 'APPLIANCES' as MainCategory,
+      title: 'Appliances',
+      subtitle: 'Laptops, TVs, Printers & Other Appliances',
+      icon: Cpu,
+      count: categoryCounts.APPLIANCES,
+      totalAllowance: categoryAllowanceTotals.APPLIANCES.totalAllowance,
+      colorBadge: 'bg-violet-50 text-violet-700 border-violet-200',
+      activeRing: 'border-violet-600 bg-violet-50/50 ring-2 ring-violet-500/20 shadow-md',
+      tagColor: 'text-violet-600',
+      isExpandable: false,
+      isOpen: false,
+    },
+    {
       id: 'VEHICLE' as MainCategory,
       title: 'Vehicle',
       subtitle: 'Car, Auto, Tempo, Lorry, Bus',
@@ -2057,8 +2107,8 @@ export default function AllowancePage() {
         </div>
       </div>
 
-      {/* 1. Primary 4-Grid Display Categories */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      {/* 1. Primary 5-Grid Display Categories */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
         {categoriesConfig.map((cat) => {
           const isSelected = selectedCategory === cat.id;
           const Icon = cat.icon;
@@ -2767,7 +2817,7 @@ export default function AllowancePage() {
                 onChange={(e) => {
                   const val = e.target.value as any;
                   setSelectedCategory(val);
-                  setActiveDrawer(val === 'ALL' ? 'NONE' : val);
+                  setActiveDrawer(val === 'ALL' || val === 'APPLIANCES' ? 'NONE' : val);
                   setSubCategoryFilter('ALL');
                   setLocationFilter('ALL');
                 }}
@@ -2777,6 +2827,7 @@ export default function AllowancePage() {
                 <option value="MACHINE">Machine</option>
                 <option value="FURNITURE">Furniture</option>
                 <option value="UTILITY">Utilities</option>
+                <option value="APPLIANCES">Appliances</option>
                 <option value="VEHICLE">Vehicle</option>
               </select>
             </div>
