@@ -857,100 +857,13 @@ function getAllowanceData(
   };
 }
 
-export type TimeFilterPeriod = 'WEEK' | 'MONTH' | 'YEAR' | 'CUSTOM';
-
-function formatToYMD(d: Date): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function getWeekRange(refDate = new Date()) {
-  const d = new Date(refDate);
-  const day = d.getDay(); // 0 is Sun, 1 is Mon...
-  const diffToMonday = day === 0 ? -6 : 1 - day;
-  const monday = new Date(d);
-  monday.setDate(d.getDate() + diffToMonday);
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  return {
-    startDate: formatToYMD(monday),
-    endDate: formatToYMD(sunday),
-  };
-}
-
-function getMonthRange(refDate = new Date()) {
-  const d = new Date(refDate);
-  const firstDay = new Date(d.getFullYear(), d.getMonth(), 1);
-  const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0);
-  return {
-    startDate: formatToYMD(firstDay),
-    endDate: formatToYMD(lastDay),
-  };
-}
-
-function getYearRange(refDate = new Date()) {
-  const d = new Date(refDate);
-  const firstDay = new Date(d.getFullYear(), 0, 1);
-  const lastDay = new Date(d.getFullYear(), 11, 31);
-  return {
-    startDate: formatToYMD(firstDay),
-    endDate: formatToYMD(lastDay),
-  };
-}
-
-function formatDisplayDate(dateStr: string): string {
-  if (!dateStr) return '';
-  const parts = dateStr.split('-');
-  if (parts.length !== 3) return dateStr;
-  const year = parseInt(parts[0], 10);
-  const month = parseInt(parts[1], 10) - 1;
-  const day = parseInt(parts[2], 10);
-  const d = new Date(year, month, day);
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-}
+// Monthly allowance calculation helpers
 
 export default function AllowancePage() {
   const [machines, setMachines] = useState<Machine[]>([]);
   const [repairs, setRepairs] = useState<RepairTicket[]>([]);
   const [ppmList, setPpmList] = useState<PPMSchedule[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<MainCategory | 'ALL'>('ALL');
-
-  // Time period filter ('WEEK' | 'MONTH' | 'YEAR' | 'CUSTOM')
-  const [timePeriod, setTimePeriod] = useState<TimeFilterPeriod>('MONTH');
-  const [startDate, setStartDate] = useState<string>(() => getMonthRange().startDate);
-  const [endDate, setEndDate] = useState<string>(() => getMonthRange().endDate);
-
-  const handlePeriodSelect = (period: TimeFilterPeriod) => {
-    setTimePeriod(period);
-    if (period === 'WEEK') {
-      const { startDate: s, endDate: e } = getWeekRange();
-      setStartDate(s);
-      setEndDate(e);
-    } else if (period === 'MONTH') {
-      const { startDate: s, endDate: e } = getMonthRange();
-      setStartDate(s);
-      setEndDate(e);
-    } else if (period === 'YEAR') {
-      const { startDate: s, endDate: e } = getYearRange();
-      setStartDate(s);
-      setEndDate(e);
-    }
-  };
-
-  // Scaling multiplier relative to 1 calendar month (30.4 days)
-  const periodMultiplier = useMemo(() => {
-    if (timePeriod === 'WEEK') return 7 / 30.4;
-    if (timePeriod === 'MONTH') return 1.0;
-    if (timePeriod === 'YEAR') return 12.0;
-    if (!startDate || !endDate) return 1.0;
-    const s = new Date(startDate + 'T00:00:00').getTime();
-    const e = new Date(endDate + 'T00:00:00').getTime();
-    if (isNaN(s) || isNaN(e) || e < s) return 1.0;
-    const days = Math.max(1, Math.round((e - s) / (1000 * 60 * 60 * 24)) + 1);
-    return days / 30.4;
-  }, [timePeriod, startDate, endDate]);
 
   // Drawer states
   const [activeDrawer, setActiveDrawer] = useState<'NONE' | 'MACHINE' | 'FURNITURE' | 'UTILITY' | 'VEHICLE'>('NONE');
@@ -1079,8 +992,8 @@ export default function AllowancePage() {
       );
       const allw = getAllowanceData(item.id, item.category, item.cost, machineRepairs, machinePpm);
 
-      const periodAllowance = Math.round((allw.monthlyAllowance * periodMultiplier) / 50) * 50;
-      const spentAmount = Math.round((allw.spentAmount * periodMultiplier) / 50) * 50;
+      const periodAllowance = Math.round(allw.monthlyAllowance / 50) * 50;
+      const spentAmount = Math.round(allw.spentAmount / 50) * 50;
       const remainingBalance = periodAllowance - spentAmount;
 
       let allowanceStatus: 'WITHIN_BUDGET' | 'NEAR_LIMIT' | 'OVER_BUDGET' = 'WITHIN_BUDGET';
@@ -1090,12 +1003,10 @@ export default function AllowancePage() {
         allowanceStatus = 'NEAR_LIMIT';
       }
 
-      const totalRepairCost = Math.round((allw.totalRepairCost * periodMultiplier) / 50) * 50;
-      const recentRepairCost = Math.round(
-        (allw.recentRepairCost * (timePeriod === 'WEEK' ? 0.35 : timePeriod === 'YEAR' ? 2.5 : 1.0)) / 50
-      ) * 50;
-      const preventiveMaintenancePrice = Math.round((allw.preventiveMaintenancePrice * periodMultiplier) / 50) * 50;
-      const predictedPreventiveCost = Math.round((allw.predictedPreventiveCost * periodMultiplier) / 50) * 50;
+      const totalRepairCost = Math.round(allw.totalRepairCost / 50) * 50;
+      const recentRepairCost = Math.round(allw.recentRepairCost / 50) * 50;
+      const preventiveMaintenancePrice = Math.round(allw.preventiveMaintenancePrice / 50) * 50;
+      const predictedPreventiveCost = Math.round(allw.predictedPreventiveCost / 50) * 50;
 
       return {
         ...item,
@@ -1110,7 +1021,7 @@ export default function AllowancePage() {
         predictedPreventiveCost,
       };
     });
-  }, [machines, repairs, ppmList, periodMultiplier, timePeriod]);
+  }, [machines, repairs, ppmList]);
 
   // Overall cost statistics
   const costTotals = useMemo(() => {
@@ -1994,119 +1905,6 @@ export default function AllowancePage() {
 
   return (
     <div className="space-y-3.5 pt-0">
-      {/* 0. Time Period & Date Range Filter Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-3 sm:p-3.5 shadow-xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-        {/* Left: Filter Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 text-slate-800 font-bold text-xs mr-1">
-            <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600 shadow-2xs">
-              <Calendar className="w-4 h-4" />
-            </div>
-            <span>Allowance Period:</span>
-          </div>
-
-          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200 text-xs shadow-2xs">
-            <button
-              type="button"
-              onClick={() => handlePeriodSelect('WEEK')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                timePeriod === 'WEEK'
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              Week Wise
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePeriodSelect('MONTH')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                timePeriod === 'MONTH'
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              Month Wise
-            </button>
-            <button
-              type="button"
-              onClick={() => handlePeriodSelect('YEAR')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                timePeriod === 'YEAR'
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              Year Wise
-            </button>
-            <button
-              type="button"
-              onClick={() => setTimePeriod('CUSTOM')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                timePeriod === 'CUSTOM'
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              Custom Range
-            </button>
-          </div>
-        </div>
-
-        {/* Right: Date Pickers and 'From this date to this date' callout */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="allowance-start-date" className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              From:
-            </label>
-            <input
-              id="allowance-start-date"
-              type="date"
-              value={startDate}
-              onChange={(e) => {
-                setStartDate(e.target.value);
-                setTimePeriod('CUSTOM');
-              }}
-              className="h-8 px-2.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition cursor-pointer"
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <label htmlFor="allowance-end-date" className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              To:
-            </label>
-            <input
-              id="allowance-end-date"
-              type="date"
-              value={endDate}
-              onChange={(e) => {
-                setEndDate(e.target.value);
-                setTimePeriod('CUSTOM');
-              }}
-              className="h-8 px-2.5 text-xs font-semibold bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition cursor-pointer"
-            />
-          </div>
-
-          {/* Active Range Callout explicitly mentioning 'From this date to this date' */}
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50/90 border border-indigo-200 text-indigo-950 text-xs font-medium shadow-2xs">
-            <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse shrink-0"></span>
-            <span>
-              From <strong className="font-bold text-indigo-900 underline decoration-indigo-300 underline-offset-2">{formatDisplayDate(startDate)}</strong> to{' '}
-              <strong className="font-bold text-indigo-900 underline decoration-indigo-300 underline-offset-2">{formatDisplayDate(endDate)}</strong>
-            </span>
-            <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-200/70 text-indigo-900 ml-1">
-              {timePeriod === 'WEEK'
-                ? 'Week'
-                : timePeriod === 'MONTH'
-                ? 'Month'
-                : timePeriod === 'YEAR'
-                ? 'Year'
-                : 'Custom'}
-            </span>
-          </div>
-        </div>
-      </div>
-
       {/* 1. Primary 5-Grid Display Categories */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
         {categoriesConfig.map((cat) => {
@@ -2153,7 +1951,7 @@ export default function AllowancePage() {
                     ₹{cat.totalAllowance.toLocaleString('en-IN')}
                   </span>
                   <span className="text-[9px] text-slate-400 font-medium">
-                    /{timePeriod === 'WEEK' ? 'wk' : timePeriod === 'YEAR' ? 'yr' : 'mo'}
+                    /mo
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
