@@ -3,6 +3,7 @@
 import { textValue } from '@/lib/textValue';
 
 import { assetScanUrl } from '@/lib/scanUrl';
+import { sortAssetsNaturally } from '@/lib/assetSort';
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -480,7 +481,7 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
         } as any;
       });
 
-    return [...scopedInitialItems, ...extraLive];
+    return sortAssetsNaturally([...scopedInitialItems, ...extraLive], 'ASSET_ID');
   }, [items, liveMachines, liveRepairs, livePpm, isAdmin, effectiveUnit]);
 
   // Prepared assets for bulk QR printing modal

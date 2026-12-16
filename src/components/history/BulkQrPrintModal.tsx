@@ -2,6 +2,7 @@
 
 import { ASSET_CATEGORIES } from '@/lib/machineCatalog';
 import type { AssetCategory } from '@/types/cmms';
+import { AssetSortOrder, compareNaturalText, sortAssetsNaturally } from '@/lib/assetSort';
 
 import { textValue } from '@/lib/textValue';
 
@@ -88,14 +89,17 @@ export function BulkQrPrintModal({
   // Selection mode: 'COUNT' (chosen number) | 'RANGE' (asset ID range) | 'CUSTOM' (checkboxes)
   const [selectionMode, setSelectionMode] = useState<'COUNT' | 'RANGE' | 'CUSTOM'>('COUNT');
 
+  // Natural ordering (1, 2, 3, ..., 10) by Asset ID or Serial No
+  const [sortOrder, setSortOrder] = useState<AssetSortOrder>('ASSET_ID');
+
   // Chosen number input
   const [chosenCount, setChosenCount] = useState<number>(() => {
     return assets.length > 0 ? Math.min(assets.length, 34) : 10;
   });
 
-  // Range inputs
-  const [rangeStartId, setRangeStartId] = useState<string>(() => assets[0]?.id || '');
-  const [rangeEndId, setRangeEndId] = useState<string>(() => assets[Math.min(assets.length, 34) - 1]?.id || assets[0]?.id || '');
+  // Range inputs (null until user edits, so defaults track the sorted filteredPool)
+  const [rangeStartId, setRangeStartId] = useState<string | null>(null);
+  const [rangeEndId, setRangeEndId] = useState<string | null>(null);
 
   // Filters
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -145,12 +149,17 @@ export function BulkQrPrintModal({
       const line = a.currentLine || (a.location?.includes('Line') ? a.location : '') || (a.unit?.includes('Line') ? a.unit : '');
       if (line) lines.add(line);
     });
-    return Array.from(lines).sort();
+    return Array.from(lines).sort(compareNaturalText);
   }, [assets]);
 
-  // Filter pool based on line and search query
+  // Sort assets in natural numeric order (1, 2, 3, ..., 10) before filtering
+  const sortedAssets = useMemo(() => {
+    return sortAssetsNaturally(assets, sortOrder);
+  }, [assets, sortOrder]);
+
+  // Filter pool based on category, line, and search query (preserving sorted order)
   const filteredPool = useMemo(() => {
-    return assets.filter((a) => {
+    return sortedAssets.filter((a) => {
       const category = a.category === 'TABLE' || a.category === 'CHAIR' ? 'FURNITURE'
         : a.category === 'LIGHT' || a.category === 'FAN' ? 'UTILITY' : a.category || 'MACHINE';
       if (categoryFilter !== 'ALL' && category !== categoryFilter) return false;
@@ -172,14 +181,18 @@ export function BulkQrPrintModal({
 
       return true;
     });
-  }, [assets, categoryFilter, lineFilter, searchQuery]);
+  }, [sortedAssets, categoryFilter, lineFilter, searchQuery]);
 
   // Sync limits when filtered pool changes
   useEffect(() => {
     if (filteredPool.length > 0 && chosenCount > filteredPool.length) {
       setChosenCount(filteredPool.length);
     }
-  }, [filteredPool.length]);
+  }, [filteredPool.length, chosenCount]);
+
+  const effectiveRangeStartId = rangeStartId ?? (filteredPool[0]?.id || '');
+  const effectiveRangeEndId =
+    rangeEndId ?? (filteredPool[Math.min(filteredPool.length, 34) - 1]?.id || filteredPool[0]?.id || '');
 
   // Determine final items to print
   const itemsToPrint = useMemo(() => {
@@ -189,15 +202,15 @@ export function BulkQrPrintModal({
     }
 
     if (selectionMode === 'RANGE') {
-      const firstIdx = filteredPool.findIndex((asset) => asset.id.toLowerCase() === rangeStartId.trim().toLowerCase());
-      const lastIdx = filteredPool.findIndex((asset) => asset.id.toLowerCase() === rangeEndId.trim().toLowerCase());
+      const firstIdx = filteredPool.findIndex((asset) => asset.id.toLowerCase() === effectiveRangeStartId.trim().toLowerCase());
+      const lastIdx = filteredPool.findIndex((asset) => asset.id.toLowerCase() === effectiveRangeEndId.trim().toLowerCase());
       if (firstIdx < 0 || lastIdx < 0) return [];
       return filteredPool.slice(Math.min(firstIdx, lastIdx), Math.max(firstIdx, lastIdx) + 1);
     }
 
     // CUSTOM mode
     return filteredPool.filter((a) => selectedIds.has(a.id));
-  }, [selectionMode, chosenCount, rangeStartId, rangeEndId, filteredPool, selectedIds]);
+  }, [selectionMode, chosenCount, effectiveRangeStartId, effectiveRangeEndId, filteredPool, selectedIds]);
 
   const previewAssets = selectionMode === 'CUSTOM' ? filteredPool : itemsToPrint;
 
@@ -632,7 +645,7 @@ export function BulkQrPrintModal({
                   <input
                     type="text"
                     list="bulk-qr-asset-ids"
-                    value={rangeStartId}
+                    value={effectiveRangeStartId}
                     onChange={(e) => setRangeStartId(e.target.value)}
                     placeholder="Start asset ID"
                     className="w-36 h-8 px-2 text-center font-mono font-bold bg-white border border-slate-300 rounded-lg text-indigo-700 shadow-2xs outline-none"
@@ -641,7 +654,7 @@ export function BulkQrPrintModal({
                   <input
                     type="text"
                     list="bulk-qr-asset-ids"
-                    value={rangeEndId}
+                    value={effectiveRangeEndId}
                     onChange={(e) => setRangeEndId(e.target.value)}
                     placeholder="End asset ID"
                     className="w-36 h-8 px-2 text-center font-mono font-bold bg-white border border-slate-300 rounded-lg text-indigo-700 shadow-2xs outline-none"
@@ -733,6 +746,20 @@ export function BulkQrPrintModal({
                     QR + Asset Tag
                   </button>
                 </div>
+
+                {/* Order Selector */}
+                <label className="flex items-center gap-1 ml-1">
+                  <span className="text-[11px] font-bold text-slate-600">Order:</span>
+                  <select
+                    value={sortOrder}
+                    onChange={(e) => setSortOrder(e.target.value as AssetSortOrder)}
+                    aria-label="Sort QR codes order"
+                    className="h-7 px-2 text-[11px] font-bold bg-white border border-slate-300 rounded-lg text-slate-800 shadow-2xs focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                  >
+                    <option value="ASSET_ID">Asset ID (1, 2, 3…)</option>
+                    <option value="SERIAL_NO">Serial No (1, 2, 3…)</option>
+                  </select>
+                </label>
 
                 {/* Line Filter */}
                 {availableLines.length > 0 && (

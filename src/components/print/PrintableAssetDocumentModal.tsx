@@ -1,6 +1,7 @@
 'use client';
 
 import { assetScanUrl } from '@/lib/scanUrl';
+import { sortAssetsNaturally } from '@/lib/assetSort';
 
 import React, { useState, useEffect } from 'react';
 import {
@@ -112,7 +113,7 @@ export function PrintableAssetDocumentModal({
   const regDate = asset.purchaseDate || '2023-01-01';
 
   // Batch machines for sheet printing
-  const batchList = allAssets.length > 0 ? allAssets.slice(0, 8) : [asset];
+  const batchList = allAssets.length > 0 ? sortAssetsNaturally(allAssets, 'ASSET_ID').slice(0, 8) : [asset];
 
   const handleTriggerPrint = () => {
     window.print();
