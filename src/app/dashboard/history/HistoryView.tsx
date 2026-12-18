@@ -17,7 +17,7 @@ import { PersonnelWorkHistoryTable } from '@/components/history/PersonnelWorkHis
 import { QRCodeSVG } from 'qrcode.react';
 import { BulkQrPrintModal, BulkQrAsset } from '@/components/history/BulkQrPrintModal';
 import { subscribeMachines, subscribeRepairs, subscribePPMSchedules } from '@/lib/services/cmmsService';
-import { exportToPdfReport, ExportColumn } from '@/lib/utils/exportReports';
+import { exportGroupedPdfReport, ExportColumn, PdfReportSection } from '@/lib/utils/exportReports';
 import { machines as originalImageMachines } from '../../../../outputs/machine-import/machines.json';
 import type { Machine, RepairTicket, PPMSchedule } from '@/types/cmms';
 import { formatAssetLocation, cleanRelocationLocation, formatRelocationLocation, formatRelocationEndpoint } from '@/lib/formatters';
@@ -1194,12 +1194,6 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
     setSelectedExportFormat(format);
     setIsExportMenuOpen(false);
 
-    const records = buildHistoryExportRecords();
-    if (records.length === 0) {
-      showToast('No history records found for the selected filters and date range.', 'warning');
-      return;
-    }
-
     const dateLabel =
       fromDate && toDate
         ? `${fromDate}_to_${toDate}`
@@ -1210,24 +1204,73 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
         : 'all_dates';
 
     if (format === 'PDF') {
+      const nonEmptySections = groupedSections.filter((s) => s.items.length > 0);
+      if (nonEmptySections.length === 0) {
+        showToast('No table rows found for the selected filters and date range.', 'warning');
+        return;
+      }
+
       const pdfColumns: ExportColumn[] = [
-        { header: 'Asset ID', key: 'assetId' },
-        { header: 'Asset Name', key: 'assetName' },
-        { header: 'Category', key: 'category' },
+        { header: 'Asset ID', key: 'assetIdDisplay' },
+        { header: 'Name', key: 'nameDisplay' },
         { header: 'Unit / Station', key: 'unit' },
-        { header: 'Record Type', key: 'recordType' },
-        { header: 'Event Date', key: 'eventDate' },
-        { header: 'Reference', key: 'reference' },
-        { header: 'Details', key: 'details' },
-        { header: 'Action Taken', key: 'actionTaken' },
-        { header: 'Technician', key: 'technician' },
-        { header: 'Downtime (m)', key: 'downtimeMinutes' },
-        { header: 'Cost (INR)', key: 'costInr' },
-        { header: 'Status', key: 'status' },
+        { header: 'Breakdown Risk', key: 'riskLevel' },
+        ...(showPoc ? [{ header: 'In-Charge / Mechanic', key: 'assignedTech' }] : []),
+        { header: 'Current Relocation', key: 'currentReloc' },
+        { header: 'Relocation From', key: 'fromReloc' },
+        { header: 'Purchase Cost', key: 'purchaseCost' },
+        { header: 'Total PPM Cost', key: 'ppmCost' },
+        { header: 'Total Repair Cost', key: 'repairCost' },
+        { header: 'Repair Time', key: 'repairTime' },
       ];
-      const subtitle = `Group: ${exportCategory} | Date Range: ${dateLabel.replace(/_/g, ' ')} | Records: ${records.length}`;
-      exportToPdfReport('Asset History & Maintenance Report', subtitle, pdfColumns, records);
-      showToast(`Prepared PDF report for ${records.length} history records!`, 'success');
+
+      const pdfSections: PdfReportSection[] = nonEmptySections.map((section) => {
+        const totalSectionDowntime = section.items.reduce((acc, c) => acc + c.downtimeMins, 0);
+        const criticalCount = section.items.filter(
+          (i) => i.riskLevel === 'CRITICAL' || i.riskLevel === 'HIGH'
+        ).length;
+
+        const sectionRows = section.items.map((o) => {
+          const locHistory = getAssetLocationHistory(o);
+          const currentEntry = locHistory.find((l) => l.status === 'CURRENT') || locHistory[0];
+          const currentReloc = cleanRelocationLocation(currentEntry ? currentEntry.toLocation : o.unit);
+          const fromRelocBase = cleanRelocationLocation(
+            currentEntry ? currentEntry.fromLocation : 'Maintenance Workshop'
+          );
+          const fromRelocReason = currentEntry?.reason || 'Initial Commissioning';
+
+          return {
+            assetIdDisplay: o.serialNo ? `${o.assetId} (${o.serialNo})` : o.assetId,
+            nameDisplay: `${o.name} — ${o.brand} • ${o.model}`,
+            unit: o.unit,
+            riskLevel: o.riskLevel,
+            assignedTech: getAssetMechanic(o),
+            currentReloc,
+            fromReloc: `${fromRelocBase} (${fromRelocReason})`,
+            purchaseCost: `₹${o.purchasePrice.toLocaleString('en-IN')}`,
+            ppmCost: `₹${getAssetPpmCost(o).toLocaleString('en-IN')}`,
+            repairCost: `₹${getAssetRepairCost(o).toLocaleString('en-IN')}`,
+            repairTime: `${o.downtimeMins}m`,
+          };
+        });
+
+        return {
+          title: section.title,
+          subtitle: section.subtitle,
+          summary: `${section.items.length} units • Downtime: ${totalSectionDowntime}m • High/Critical Risk: ${criticalCount}`,
+          rows: sectionRows,
+        };
+      });
+
+      const subtitle = `Group: ${exportCategory} | Date Range: ${dateLabel.replace(/_/g, ' ')} | Assets: ${filtered.length}`;
+      exportGroupedPdfReport('Asset History Matrix Report', subtitle, pdfColumns, pdfSections);
+      showToast(`Prepared PDF report for ${filtered.length} assets across ${pdfSections.length} table(s)!`, 'success');
+      return;
+    }
+
+    const records = buildHistoryExportRecords();
+    if (records.length === 0) {
+      showToast('No history records found for the selected filters and date range.', 'warning');
       return;
     }
 

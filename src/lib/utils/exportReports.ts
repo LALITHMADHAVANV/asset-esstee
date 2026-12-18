@@ -50,57 +50,74 @@ export async function exportToExcel(
   URL.revokeObjectURL(url);
 }
 
-/**
- * Opens a clean print/PDF view for tabular CMMS reports.
- */
-export function exportToPdfReport(
-  title: string,
-  subtitle: string,
+export interface PdfReportSection {
+  title: string;
+  subtitle?: string;
+  summary?: string;
+  rows: Record<string, string | number | boolean | null | undefined>[];
+}
+
+function escapePdfHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function buildPdfTableHtml(
   columns: ExportColumn[],
   rows: Record<string, string | number | boolean | null | undefined>[]
-): void {
-  if (typeof window === 'undefined') return;
-  const escapeHtml = (val: unknown) =>
-    String(val ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-
-  const headHtml = columns.map((c) => `<th>${escapeHtml(c.header)}</th>`).join('');
+): string {
+  const headHtml = columns.map((c) => `<th>${escapePdfHtml(c.header)}</th>`).join('');
   const bodyHtml = rows
     .map(
       (r) =>
-        `<tr>${columns.map((c) => `<td>${escapeHtml(r[c.key] ?? '—')}</td>`).join('')}</tr>`
+        `<tr>${columns.map((c) => `<td>${escapePdfHtml(r[c.key] ?? '—')}</td>`).join('')}</tr>`
     )
     .join('');
+
+  return `<table><thead><tr>${headHtml}</tr></thead><tbody>${bodyHtml}</tbody></table>`;
+}
+
+function openPdfPrintDocument(
+  title: string,
+  subtitle: string,
+  bodyContentHtml: string,
+  landscape: boolean,
+  compact: boolean
+): void {
+  if (typeof window === 'undefined') return;
 
   const html = `<!DOCTYPE html>
 <html>
 <head>
-  <title>${escapeHtml(title)}</title>
+  <title>${escapePdfHtml(title)}</title>
   <style>
-    @page { size: ${columns.length > 8 ? 'A4 landscape' : 'A4 portrait'}; margin: 12mm; }
-    body { font-family: Arial, sans-serif; color: #1e293b; padding: 20px; }
-    h1 { font-size: 17px; margin: 0 0 4px; color: #0f172a; }
-    p { font-size: 11px; color: #64748b; margin: 0 0 14px; }
-    table { width: 100%; border-collapse: collapse; font-size: ${columns.length > 8 ? '9.5px' : '11px'}; }
-    th, td { border: 1px solid #cbd5e1; padding: ${columns.length > 8 ? '5px 6px' : '7px 9px'}; text-align: left; vertical-align: top; word-break: break-word; }
-    th { background: #f8fafc; font-weight: 700; text-transform: uppercase; font-size: 9px; color: #475569; }
+    @page { size: ${landscape ? 'A4 landscape' : 'A4 portrait'}; margin: 10mm; }
+    body { font-family: Arial, sans-serif; color: #1e293b; padding: 16px; margin: 0; }
+    h1 { font-size: 16px; margin: 0 0 4px; color: #0f172a; }
+    .meta { font-size: 10.5px; color: #64748b; margin: 0 0 14px; }
+    .section { margin-bottom: 18px; page-break-inside: auto; }
+    .section-hdr { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; background: #f1f5f9; border: 1px solid #cbd5e1; border-bottom: none; padding: 7px 10px; border-radius: 6px 6px 0 0; }
+    .section-title { font-size: 12px; font-weight: 700; color: #0f172a; }
+    .section-sub { font-size: 10px; color: #64748b; margin-top: 2px; }
+    .section-summary { font-size: 10px; font-weight: 700; color: #334155; white-space: nowrap; }
+    table { width: 100%; border-collapse: collapse; font-size: ${compact ? '9.2px' : '11px'}; }
+    th, td { border: 1px solid #cbd5e1; padding: ${compact ? '4.5px 6px' : '7px 9px'}; text-align: left; vertical-align: top; word-break: break-word; }
+    th { background: #f8fafc; font-weight: 700; text-transform: uppercase; font-size: ${compact ? '8.5px' : '10px'}; color: #475569; }
     tr:nth-child(even) td { background: #f8fafc; }
+    tr { page-break-inside: avoid; }
     @media print { body { padding: 0; } }
   </style>
 </head>
 <body>
-  <h1>${escapeHtml(title)}</h1>
-  <p>${escapeHtml(subtitle)} &bull; Generated ${escapeHtml(new Date().toLocaleString('en-IN'))}</p>
-  <table>
-    <thead><tr>${headHtml}</tr></thead>
-    <tbody>${bodyHtml}</tbody>
-  </table>
+  <h1>${escapePdfHtml(title)}</h1>
+  <p class="meta">${escapePdfHtml(subtitle)} &bull; Generated ${escapePdfHtml(new Date().toLocaleString('en-IN'))}</p>
+  ${bodyContentHtml}
 </body>
 </html>`;
 
-  const popup = window.open('', '_blank', 'width=1024,height=768');
+  const popup = window.open('', '_blank', 'width=1120,height=780');
   if (popup) {
     popup.document.write(html);
     popup.document.close();
@@ -134,4 +151,47 @@ export function exportToPdfReport(
     iframe.contentWindow?.print();
     setTimeout(() => iframe.remove(), 1000);
   }, 250);
+}
+
+/**
+ * Opens a clean print/PDF view for tabular CMMS reports.
+ */
+export function exportToPdfReport(
+  title: string,
+  subtitle: string,
+  columns: ExportColumn[],
+  rows: Record<string, string | number | boolean | null | undefined>[]
+): void {
+  const tableHtml = buildPdfTableHtml(columns, rows);
+  openPdfPrintDocument(title, subtitle, tableHtml, columns.length > 8, columns.length > 8);
+}
+
+/**
+ * Opens a print/PDF report mirroring multi-section grouped dashboard tables.
+ */
+export function exportGroupedPdfReport(
+  title: string,
+  subtitle: string,
+  columns: ExportColumn[],
+  sections: PdfReportSection[]
+): void {
+  const sectionsHtml = sections
+    .filter((s) => s.rows.length > 0)
+    .map((s) => {
+      const subHtml = s.subtitle ? `<div class="section-sub">${escapePdfHtml(s.subtitle)}</div>` : '';
+      const sumHtml = s.summary ? `<div class="section-summary">${escapePdfHtml(s.summary)}</div>` : '';
+      return `<div class="section">
+        <div class="section-hdr">
+          <div>
+            <div class="section-title">${escapePdfHtml(s.title)}</div>
+            ${subHtml}
+          </div>
+          ${sumHtml}
+        </div>
+        ${buildPdfTableHtml(columns, s.rows)}
+      </div>`;
+    })
+    .join('');
+
+  openPdfPrintDocument(title, subtitle, sectionsHtml, columns.length > 7, columns.length > 7);
 }
