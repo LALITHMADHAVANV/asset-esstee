@@ -273,6 +273,11 @@ export function Sidebar() {
                 badge: pendingPpmCount > 0 ? pendingPpmCount : null,
                 badgeColor: 'bg-amber-100 text-amber-800',
               },
+              {
+                label: 'Quotation Approvals',
+                href: '/dashboard/quotation-approvals',
+                icon: FileCheck2,
+              },
             ],
           },
           {

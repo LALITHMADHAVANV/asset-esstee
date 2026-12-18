@@ -42,6 +42,7 @@ import {
   Package,
   Play,
   Pause,
+  FileCheck2,
 } from 'lucide-react';
 import {
   Machine,
@@ -639,6 +640,14 @@ export function SeniorMechanicDashboard({
           >
             <Boxes className="w-3.5 h-3.5 text-amber-600" />
             <span>Group Indent</span>
+          </button>
+
+          <button
+            onClick={() => router.push(`/${companySlug}/dashboard/quotation-approvals`)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 transition cursor-pointer"
+          >
+            <FileCheck2 className="w-3.5 h-3.5 text-amber-600" />
+            <span>Quotation Request</span>
           </button>
 
           <button
