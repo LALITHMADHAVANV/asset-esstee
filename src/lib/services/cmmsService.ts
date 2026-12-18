@@ -1263,6 +1263,9 @@ export async function startPPMTask(
 ): Promise<void> {
   const currentSchedules = getLocal<PPMSchedule[]>(STORAGE_KEYS.PPM, []);
   const now = new Date().toISOString();
+  const existingTarget = currentSchedules.find((s) => s.id === scheduleId);
+  const startedAtValue = existingTarget?.startedAt || now;
+  const assignedToValue = existingTarget?.assignedTo || mechanicName;
 
   const updatedSchedules = currentSchedules.map((s) =>
     s.id === scheduleId
@@ -1284,8 +1287,8 @@ export async function startPPMTask(
       body: JSON.stringify({
         id: scheduleId,
         updates: {
-          startedAt: now,
-          assignedTo: mechanicName,
+          startedAt: startedAtValue,
+          assignedTo: assignedToValue,
           status: 'IN_PROGRESS',
         },
       }),
@@ -1302,7 +1305,7 @@ export async function stopPPMTask(scheduleId: string): Promise<void> {
       ? {
         ...s,
         startedAt: undefined,
-        status: 'SCHEDULED' as const,
+        status: 'SCHEDULED' as unknown as PPMSchedule['status'],
       }
       : s
   );
@@ -1358,6 +1361,7 @@ export async function completePPMTask(
         nextDue: nextDueDate.toISOString().slice(0, 10),
         status: 'COMPLETED' as const,
         completedAt: today.toISOString(),
+        assignedTo: mechanicName,
         completionProofImage: proofImage,
         actualDurationMinutes: finalDuration,
         technicianNotes: notes,
@@ -1403,8 +1407,10 @@ export async function completePPMTask(
           nextDue: nextDueDate.toISOString().slice(0, 10),
           status: 'COMPLETED',
           completedAt: today.toISOString(),
+          assignedTo: mechanicName,
           actualDurationMinutes: finalDuration,
           completionProofImage: proofImage,
+          technicianNotes: notes,
         },
       }),
     });
@@ -1420,39 +1426,40 @@ export async function completePPMTask(
 }
 
 export async function createPPMSchedule(schedule: PPMSchedule): Promise<void> {
+  const res = await apiFetch('/api/ppm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(schedule),
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => null);
+    throw new Error(errData?.error || `Failed to create PPM schedule (HTTP ${res.status})`);
+  }
+
   const currentSchedules = getLocal<PPMSchedule[]>(STORAGE_KEYS.PPM, []);
-  const updatedSchedules = [schedule, ...currentSchedules];
+  const updatedSchedules = [schedule, ...currentSchedules.filter((s) => s.id !== schedule.id)];
   setLocal(STORAGE_KEYS.PPM, updatedSchedules);
   notifyLocal('ppm', updatedSchedules);
-
-  try {
-    await apiFetch('/api/ppm', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(schedule),
-    });
-  } catch (e) {
-    console.error('MongoDB createPPMSchedule error:', e);
-  }
 }
 
 export async function createBulkPPMSchedules(schedules: PPMSchedule[]): Promise<void> {
   if (schedules.length === 0) return;
+
+  const res = await apiFetch('/api/ppm', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(schedules),
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => null);
+    throw new Error(errData?.error || `Failed to create bulk PPM schedules (HTTP ${res.status})`);
+  }
+
   const currentSchedules = getLocal<PPMSchedule[]>(STORAGE_KEYS.PPM, []);
   const newIdSet = new Set(schedules.map((s) => s.id));
   const updatedSchedules = [...schedules, ...currentSchedules.filter((s) => !newIdSet.has(s.id))];
   setLocal(STORAGE_KEYS.PPM, updatedSchedules);
   notifyLocal('ppm', updatedSchedules);
-
-  try {
-    await apiFetch('/api/ppm', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(schedules),
-    });
-  } catch (e) {
-    console.error('MongoDB createBulkPPMSchedules error:', e);
-  }
 }
 
 /* ======================================================================

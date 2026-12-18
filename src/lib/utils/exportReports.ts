@@ -74,23 +74,18 @@ export function exportToPdfReport(
     )
     .join('');
 
-  const popup = window.open('', '_blank', 'width=1024,height=768');
-  if (!popup) {
-    window.print();
-    return;
-  }
-
-  popup.document.write(`<!DOCTYPE html>
+  const html = `<!DOCTYPE html>
 <html>
 <head>
   <title>${escapeHtml(title)}</title>
   <style>
-    body { font-family: Arial, sans-serif; color: #1e293b; padding: 24px; }
-    h1 { font-size: 18px; margin: 0 0 4px; color: #0f172a; }
-    p { font-size: 12px; color: #64748b; margin: 0 0 16px; }
-    table { width: 100%; border-collapse: collapse; font-size: 11px; }
-    th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; }
-    th { background: #f8fafc; font-weight: 700; text-transform: uppercase; font-size: 10px; color: #475569; }
+    @page { size: ${columns.length > 8 ? 'A4 landscape' : 'A4 portrait'}; margin: 12mm; }
+    body { font-family: Arial, sans-serif; color: #1e293b; padding: 20px; }
+    h1 { font-size: 17px; margin: 0 0 4px; color: #0f172a; }
+    p { font-size: 11px; color: #64748b; margin: 0 0 14px; }
+    table { width: 100%; border-collapse: collapse; font-size: ${columns.length > 8 ? '9.5px' : '11px'}; }
+    th, td { border: 1px solid #cbd5e1; padding: ${columns.length > 8 ? '5px 6px' : '7px 9px'}; text-align: left; vertical-align: top; word-break: break-word; }
+    th { background: #f8fafc; font-weight: 700; text-transform: uppercase; font-size: 9px; color: #475569; }
     tr:nth-child(even) td { background: #f8fafc; }
     @media print { body { padding: 0; } }
   </style>
@@ -103,10 +98,40 @@ export function exportToPdfReport(
     <tbody>${bodyHtml}</tbody>
   </table>
 </body>
-</html>`);
-  popup.document.close();
-  popup.focus();
+</html>`;
+
+  const popup = window.open('', '_blank', 'width=1024,height=768');
+  if (popup) {
+    popup.document.write(html);
+    popup.document.close();
+    popup.focus();
+    setTimeout(() => {
+      popup.print();
+    }, 250);
+    return;
+  }
+
+  // Fallback to hidden print iframe if popups are blocked
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  document.body.appendChild(iframe);
+  const frameDoc = iframe.contentWindow?.document;
+  if (!frameDoc) {
+    iframe.remove();
+    window.print();
+    return;
+  }
+  frameDoc.open();
+  frameDoc.write(html);
+  frameDoc.close();
   setTimeout(() => {
-    popup.print();
+    iframe.contentWindow?.focus();
+    iframe.contentWindow?.print();
+    setTimeout(() => iframe.remove(), 1000);
   }, 250);
 }

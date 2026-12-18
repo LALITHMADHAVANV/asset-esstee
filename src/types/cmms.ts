@@ -268,7 +268,7 @@ export interface AppNotification {
 }
 
 export type PPMFrequency = 'Weekly' | 'Monthly' | '6-Month';
-export type PPMStatus = 'PENDING' | 'DUE_SOON' | 'OVERDUE' | 'COMPLETED';
+export type PPMStatus = 'PENDING' | 'DUE_SOON' | 'OVERDUE' | 'IN_PROGRESS' | 'COMPLETED';
 
 export interface PPMSchedule {
   id: string;
@@ -279,7 +279,7 @@ export interface PPMSchedule {
   frequency: PPMFrequency;
   lastServiced: string;
   nextDue: string;
-  status: PPMStatus | 'IN_PROGRESS';
+  status: PPMStatus;
   assignedTo?: string;
   assignedBy?: string;
   startedAt?: string;

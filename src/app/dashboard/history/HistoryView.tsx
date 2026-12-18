@@ -5,7 +5,7 @@ import { textValue } from '@/lib/textValue';
 import { assetScanUrl } from '@/lib/scanUrl';
 import { sortAssetsNaturally } from '@/lib/assetSort';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,6 +17,7 @@ import { PersonnelWorkHistoryTable } from '@/components/history/PersonnelWorkHis
 import { QRCodeSVG } from 'qrcode.react';
 import { BulkQrPrintModal, BulkQrAsset } from '@/components/history/BulkQrPrintModal';
 import { subscribeMachines, subscribeRepairs, subscribePPMSchedules } from '@/lib/services/cmmsService';
+import { exportToPdfReport, ExportColumn } from '@/lib/utils/exportReports';
 import { machines as originalImageMachines } from '../../../../outputs/machine-import/machines.json';
 import type { Machine, RepairTicket, PPMSchedule } from '@/types/cmms';
 import { formatAssetLocation, cleanRelocationLocation, formatRelocationLocation, formatRelocationEndpoint } from '@/lib/formatters';
@@ -294,9 +295,30 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
   const [fromDate, setFromDate] = useState<string>('');
   const [toDate, setToDate] = useState<string>('');
 
-  // QR Modal Selection State
+  // QR Modal Selection & Export Menu State
   const [selectedQrAsset, setSelectedQrAsset] = useState<AssetHistoryRecord | null>(null);
   const [isBulkQrModalOpen, setIsBulkQrModalOpen] = useState<boolean>(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
+  const [selectedExportFormat, setSelectedExportFormat] = useState<'CSV' | 'PDF'>('CSV');
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isExportMenuOpen]);
 
   // Subscribe to live machines, repairs, and PPM from DB/storage
   useEffect(() => {
@@ -1062,36 +1084,29 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
     return 'bg-white text-slate-600';
   };
 
-  // CSV export function filtered by Category and From-To Date Range
-  const handleExportFilteredData = () => {
-    // 1. Target assets based on category
-    const targetAssets = exportCategory === 'ALL'
-      ? allItems
-      : allItems.filter((i) => i.category === exportCategory);
-
-    const headers = [
-      'Asset ID',
-      'Asset Name',
-      'Category',
-      'Brand',
-      'Model',
-      'Unit / Station',
-      'Record Type',
-      'Event Date',
-      'Ticket / Reference',
-      'Fault / Milestone Details',
-      'Action Taken',
-      'Technician In-Charge',
-      'Parts Replaced',
-      'Downtime Minutes',
-      'Cost (INR)',
-      'Status',
-    ];
-
-    const rows: (string | number)[][] = [];
+  // Build structured export rows for CSV or PDF filtered by active filters and date range
+  const buildHistoryExportRecords = () => {
+    const targetAssets = filtered;
+    const records: Array<{
+      assetId: string;
+      assetName: string;
+      category: string;
+      brand: string;
+      model: string;
+      unit: string;
+      recordType: string;
+      eventDate: string;
+      reference: string;
+      details: string;
+      actionTaken: string;
+      technician: string;
+      partsReplaced: string;
+      downtimeMinutes: number;
+      costInr: number;
+      status: string;
+    }> = [];
 
     targetAssets.forEach((asset) => {
-      // Check service logs for date range match
       const matchingLogs = asset.serviceLogs.filter((log) => {
         if (fromDate && log.date < fromDate) return false;
         if (toDate && log.date > toDate) return false;
@@ -1099,96 +1114,160 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
       });
 
       matchingLogs.forEach((log) => {
-        rows.push([
-          asset.assetId,
-          `"${asset.name.replace(/"/g, '""')}"`,
-          asset.categoryLabel,
-          asset.brand,
-          asset.model,
-          `"${asset.unit.replace(/"/g, '""')}"`,
-          'Service Log',
-          log.date,
-          log.ticketId,
-          `"${log.faultCategory}: ${log.faultDetails.replace(/"/g, '""')}"`,
-          `"${log.actionTaken.replace(/"/g, '""')}"`,
-          log.technician,
-          `"${(log.partsReplaced || 'None').replace(/"/g, '""')}"`,
-          log.downtimeMinutes,
-          log.costIncurred,
-          log.status,
-        ]);
+        records.push({
+          assetId: asset.assetId,
+          assetName: asset.name,
+          category: asset.categoryLabel,
+          brand: asset.brand,
+          model: asset.model,
+          unit: asset.unit,
+          recordType: 'Service Log',
+          eventDate: log.date,
+          reference: log.ticketId,
+          details: `${log.faultCategory}: ${log.faultDetails}`,
+          actionTaken: log.actionTaken,
+          technician: log.technician,
+          partsReplaced: log.partsReplaced || 'None',
+          downtimeMinutes: log.downtimeMinutes,
+          costInr: log.costIncurred,
+          status: log.status,
+        });
       });
 
-      // Also check stage actions if dates are set
+      let stageRowsAdded = 0;
       if (fromDate || toDate) {
         Object.entries(asset.stages).forEach(([stageName, stage]) => {
           const sDate = stage.actualDate || stage.plannedDate;
           if (sDate) {
             if (fromDate && sDate < fromDate) return;
             if (toDate && sDate > toDate) return;
-            rows.push([
-              asset.assetId,
-              `"${asset.name.replace(/"/g, '""')}"`,
-              asset.categoryLabel,
-              asset.brand,
-              asset.model,
-              `"${asset.unit.replace(/"/g, '""')}"`,
-              'Stage Action',
-              sDate,
-              stageName,
-              `"Status: ${stage.status}${stage.lateDays ? ` (${stage.lateDays}d delay)` : ''}"`,
-              `"${stage.notes || 'Stage execution milestone'}"`,
-              stage.assignee || 'Unassigned',
-              'None',
-              0,
-              0,
-              stage.status,
-            ]);
+            stageRowsAdded += 1;
+            records.push({
+              assetId: asset.assetId,
+              assetName: asset.name,
+              category: asset.categoryLabel,
+              brand: asset.brand,
+              model: asset.model,
+              unit: asset.unit,
+              recordType: 'Stage Action',
+              eventDate: sDate,
+              reference: stageName,
+              details: `Status: ${stage.status}${stage.lateDays ? ` (${stage.lateDays}d delay)` : ''}`,
+              actionTaken: stage.notes || 'Stage execution milestone',
+              technician: stage.assignee || 'Unassigned',
+              partsReplaced: 'None',
+              downtimeMinutes: 0,
+              costInr: 0,
+              status: stage.status,
+            });
           }
         });
       }
 
-      // If no date filters are active, also include asset master summary row if no service logs exist
-      if (!fromDate && !toDate && matchingLogs.length === 0) {
-        rows.push([
-          asset.assetId,
-          `"${asset.name.replace(/"/g, '""')}"`,
-          asset.categoryLabel,
-          asset.brand,
-          asset.model,
-          `"${asset.unit.replace(/"/g, '""')}"`,
-          'Asset Master',
-          asset.purchaseDate,
-          'PURCHASE',
-          'Standard Equipment Registry',
-          'Preventive Maintenance Protocol',
-          'Plant Engineering',
-          'None',
-          asset.downtimeMins,
-          asset.totalMaintenanceCost,
-          textValue(asset.status).toUpperCase(),
-        ]);
+      if (matchingLogs.length === 0 && stageRowsAdded === 0) {
+        records.push({
+          assetId: asset.assetId,
+          assetName: asset.name,
+          category: asset.categoryLabel,
+          brand: asset.brand,
+          model: asset.model,
+          unit: asset.unit,
+          recordType: 'Asset Master',
+          eventDate: asset.purchaseDate || '—',
+          reference: 'PURCHASE',
+          details: 'Standard Equipment Registry',
+          actionTaken: 'Preventive Maintenance Protocol',
+          technician: getAssetMechanic(asset) || 'Plant Engineering',
+          partsReplaced: 'None',
+          downtimeMinutes: asset.downtimeMins,
+          costInr: asset.totalMaintenanceCost,
+          status: textValue(asset.status).toUpperCase(),
+        });
       }
     });
 
-    if (rows.length === 0) {
-      showToast('No history records found for the selected date range and category.', 'warning');
+    return records;
+  };
+
+  // CSV or PDF export handler filtered by active toolbar selections and date range
+  const handleExportFilteredData = (format: 'CSV' | 'PDF') => {
+    setSelectedExportFormat(format);
+    setIsExportMenuOpen(false);
+
+    const records = buildHistoryExportRecords();
+    if (records.length === 0) {
+      showToast('No history records found for the selected filters and date range.', 'warning');
       return;
     }
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,\uFEFF' +
-      [headers.join(','), ...rows.map((e) => e.join(','))].join('\r\n');
-    const encodedUri = encodeURI(csvContent);
+    const dateLabel =
+      fromDate && toDate
+        ? `${fromDate}_to_${toDate}`
+        : fromDate
+        ? `from_${fromDate}`
+        : toDate
+        ? `to_${toDate}`
+        : 'all_dates';
+
+    if (format === 'PDF') {
+      const pdfColumns: ExportColumn[] = [
+        { header: 'Asset ID', key: 'assetId' },
+        { header: 'Asset Name', key: 'assetName' },
+        { header: 'Category', key: 'category' },
+        { header: 'Unit / Station', key: 'unit' },
+        { header: 'Record Type', key: 'recordType' },
+        { header: 'Event Date', key: 'eventDate' },
+        { header: 'Reference', key: 'reference' },
+        { header: 'Details', key: 'details' },
+        { header: 'Action Taken', key: 'actionTaken' },
+        { header: 'Technician', key: 'technician' },
+        { header: 'Downtime (m)', key: 'downtimeMinutes' },
+        { header: 'Cost (INR)', key: 'costInr' },
+        { header: 'Status', key: 'status' },
+      ];
+      const subtitle = `Group: ${exportCategory} | Date Range: ${dateLabel.replace(/_/g, ' ')} | Records: ${records.length}`;
+      exportToPdfReport('Asset History & Maintenance Report', subtitle, pdfColumns, records);
+      showToast(`Prepared PDF report for ${records.length} history records!`, 'success');
+      return;
+    }
+
+    const csvColumns: Array<{ header: string; key: keyof (typeof records)[number] }> = [
+      { header: 'Asset ID', key: 'assetId' },
+      { header: 'Asset Name', key: 'assetName' },
+      { header: 'Category', key: 'category' },
+      { header: 'Brand', key: 'brand' },
+      { header: 'Model', key: 'model' },
+      { header: 'Unit / Station', key: 'unit' },
+      { header: 'Record Type', key: 'recordType' },
+      { header: 'Event Date', key: 'eventDate' },
+      { header: 'Ticket / Reference', key: 'reference' },
+      { header: 'Fault / Milestone Details', key: 'details' },
+      { header: 'Action Taken', key: 'actionTaken' },
+      { header: 'Technician In-Charge', key: 'technician' },
+      { header: 'Parts Replaced', key: 'partsReplaced' },
+      { header: 'Downtime Minutes', key: 'downtimeMinutes' },
+      { header: 'Cost (INR)', key: 'costInr' },
+      { header: 'Status', key: 'status' },
+    ];
+
+    const escapeCsvCell = (val: string | number) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [
+      csvColumns.map((c) => escapeCsvCell(c.header)).join(','),
+      ...records.map((rec) => csvColumns.map((c) => escapeCsvCell(rec[c.key])).join(',')),
+    ];
+    const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    const dateLabel = fromDate && toDate ? `${fromDate}_to_${toDate}` : fromDate ? `from_${fromDate}` : toDate ? `to_${toDate}` : 'all_dates';
-    link.setAttribute('download', `history_export_${exportCategory.toLowerCase()}_${dateLabel}.csv`);
+    link.href = url;
+    link.download = `history_export_${exportCategory.toLowerCase()}_${dateLabel}.csv`;
     document.body.appendChild(link);
     link.click();
-    document.body.removeChild(link);
+    link.remove();
+    URL.revokeObjectURL(url);
 
-    showToast(`Exported ${rows.length} history records successfully!`, 'success');
+    showToast(`Exported ${records.length} history records as CSV!`, 'success');
   };
 
   // Prevent flash while authentication is resolving
@@ -1991,15 +2070,60 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
               <span>Bulk QR</span>
             </button>
 
-            {/* Export Button */}
-            <button
-              type="button"
-              onClick={handleExportFilteredData}
-              className="h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-bold bg-white hover:bg-slate-50 active:bg-slate-100 border border-slate-200 rounded-lg text-slate-800 inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-600" />
-              <span>Export</span>
-            </button>
+            {/* Export Format Selector (CSV / PDF) */}
+            <div ref={exportMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsExportMenuOpen((prev) => !prev)}
+                aria-expanded={isExportMenuOpen}
+                aria-haspopup="menu"
+                className="h-8 px-2.5 sm:px-3 text-[11px] sm:text-xs font-bold bg-white hover:bg-slate-50 active:bg-slate-100 border border-slate-200 rounded-lg text-slate-800 inline-flex items-center gap-1.5 cursor-pointer shadow-2xs transition whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-600" />
+                <span>Export</span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-mono text-slate-600">
+                  {selectedExportFormat}
+                </span>
+                <ChevronDown className="w-3 h-3 text-slate-400" />
+              </button>
+
+              {isExportMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Choose export format"
+                  className="absolute right-0 mt-1.5 w-48 bg-white border border-slate-200 rounded-xl shadow-xl py-1.5 z-50 text-xs"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleExportFilteredData('CSV')}
+                    className={`w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center justify-between gap-2 cursor-pointer ${
+                      selectedExportFormat === 'CSV' ? 'bg-indigo-50/60 text-indigo-700 font-bold' : 'text-slate-700 font-semibold'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Download className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Export CSV (.csv)</span>
+                    </span>
+                    {selectedExportFormat === 'CSV' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleExportFilteredData('PDF')}
+                    className={`w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center justify-between gap-2 cursor-pointer ${
+                      selectedExportFormat === 'PDF' ? 'bg-indigo-50/60 text-indigo-700 font-bold' : 'text-slate-700 font-semibold'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 text-rose-600" />
+                      <span>Export PDF (.pdf)</span>
+                    </span>
+                    {selectedExportFormat === 'PDF' && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

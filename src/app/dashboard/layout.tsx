@@ -30,7 +30,7 @@ export default function DashboardLayout({
             {children}
           </main>
         </RouteGuard>
-        <footer className="bg-white border-t border-slate-200 text-slate-400 text-xs py-3 text-center no-print mt-auto">
+        <footer className="bg-white border-t border-slate-200 text-slate-400 text-xs pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center no-print mt-auto">
           <p>GEAR TRACK &bull; Garment Factory Maintenance &amp; Asset Management Suite</p>
         </footer>
       </div>

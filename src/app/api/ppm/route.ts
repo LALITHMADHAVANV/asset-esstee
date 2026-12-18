@@ -1,17 +1,24 @@
 import { NextResponse } from 'next/server';
 import { getDatabase, TenantError } from '@/lib/mongodb';
-import { PPMSchedule } from '@/types/cmms';
+import { Machine, PPMSchedule } from '@/types/cmms';
+import { canManageOperations, isTechnicalRole } from '@/lib/constants/roles';
+import { notifyPpmAssignedPush } from '@/lib/services/pushNotificationService';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+function isUnscopedUnit(unit?: string | null): boolean {
+  const clean = typeof unit === 'string' ? unit.trim().toLowerCase() : '';
+  return !clean || clean === 'all units' || clean === 'all' || clean === 'plant-wide';
+}
 
 export async function GET(req: Request) {
   try {
     const db = await getDatabase(req);
     const ppm = await db.collection<PPMSchedule>('ppm_schedules').find({}).toArray();
-    const cleanPpm = ppm.map(({ _id, ...p }: any) => ({
+    const cleanPpm = ppm.map(({ _id, ...p }: PPMSchedule & { _id?: unknown }) => ({
       ...p,
-      company: p.company || db.companyName,
+      company: (p as PPMSchedule & { company?: string }).company || db.companyName,
       companySlug: db.tenant,
     }));
     return NextResponse.json({ success: true, data: cleanPpm });
@@ -20,69 +27,163 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });
     }
     console.error('Error fetching PPM schedules from MongoDB:', err);
-    return NextResponse.json({ success: false, error: (err as any)?.message || 'Database error', data: [] }, { status: 500 });
+    return NextResponse.json(
+      { success: false, error: (err as Error)?.message || 'Database error', data: [] },
+      { status: 500 }
+    );
   }
 }
 
 export async function POST(req: Request) {
   try {
+    const db = await getDatabase(req);
+    if (!db.sessionUser) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (!canManageOperations(db.sessionUser.role)) {
+      return NextResponse.json({ error: 'Operations manager access required to schedule PPM' }, { status: 403 });
+    }
+
     const payload: PPMSchedule | PPMSchedule[] = await req.json();
     const items = Array.isArray(payload) ? payload : [payload];
-    if (items.length === 0 || items.some((item) => !item?.id)) {
-      return NextResponse.json({ error: 'PPM Schedule ID is required' }, { status: 400 });
+    if (items.length === 0 || items.some((item) => !item?.id || !item?.machineId)) {
+      return NextResponse.json({ error: 'PPM Schedule ID and machineId are required' }, { status: 400 });
+    }
+    if (items.length > 500) {
+      return NextResponse.json({ error: 'Bulk PPM schedule limit is 500 items per request' }, { status: 400 });
     }
 
-    const db = await getDatabase(req);
-    const tagged = items.map((item) => ({
-      ...item,
-      company: db.companyName,
-      companySlug: db.tenant,
-    }));
+    // Resolve machine unit for any schedule missing unit or using 'All Units'
+    const machineIds = Array.from(
+      new Set(items.map((item) => String(item.machineId).trim()).filter(Boolean))
+    );
+    const machineDocs = machineIds.length > 0
+      ? await db.collection<Machine>('machines').find({ id: { $in: machineIds } }).toArray()
+      : [];
+    const machineUnitMap = new Map<string, string>();
+    machineDocs.forEach((m) => {
+      if (m.id && m.unit && !isUnscopedUnit(m.unit)) {
+        machineUnitMap.set(m.id.trim().toLowerCase(), m.unit.trim());
+      }
+    });
 
-    if (tagged.length === 1) {
+    const operations = items.map((item) => {
+      const cleanMachineId = String(item.machineId).trim();
+      const resolvedUnit = !isUnscopedUnit(item.unit)
+        ? String(item.unit).trim()
+        : machineUnitMap.get(cleanMachineId.toLowerCase()) || 'UNIT - 1';
+      const trimmedAssignee = typeof item.assignedTo === 'string' ? item.assignedTo.trim() : '';
+
+      const setFields: Record<string, unknown> = {
+        ...item,
+        machineId: cleanMachineId,
+        unit: resolvedUnit,
+        company: db.companyName,
+        companySlug: db.tenant,
+      };
+      delete setFields._id;
+
+      if (trimmedAssignee) {
+        setFields.assignedTo = trimmedAssignee;
+      } else {
+        delete setFields.assignedTo;
+      }
+
+      return {
+        schedule: setFields as unknown as PPMSchedule,
+        updateOp: {
+          updateOne: {
+            filter: { id: item.id },
+            update: trimmedAssignee
+              ? { $set: setFields }
+              : { $set: setFields, $unset: { assignedTo: '' } },
+            upsert: true,
+          },
+        },
+      };
+    });
+
+    if (operations.length === 1) {
       await db.collection('ppm_schedules').updateOne(
-        { id: tagged[0].id },
-        { $set: tagged[0] },
+        operations[0].updateOp.updateOne.filter,
+        operations[0].updateOp.updateOne.update,
         { upsert: true }
       );
-      return NextResponse.json({ success: true, message: `PPM schedule ${tagged[0].id} saved in ${db.companyName}` });
+    } else {
+      await db.collection('ppm_schedules').bulkWrite(operations.map((o) => o.updateOp));
     }
 
-    await db.collection('ppm_schedules').bulkWrite(
-      tagged.map((item) => ({
-        updateOne: {
-          filter: { id: item.id },
-          update: { $set: item },
-          upsert: true,
-        },
-      }))
-    );
+    const savedSchedules = operations.map((o) => o.schedule);
+    void notifyPpmAssignedPush({
+      db,
+      companySlug: db.tenant,
+      companyName: db.companyName,
+      schedules: savedSchedules,
+    }).catch((err) => {
+      console.warn('PPM push notification dispatch error:', err);
+    });
+
+    if (savedSchedules.length === 1) {
+      return NextResponse.json({
+        success: true,
+        message: `PPM schedule ${savedSchedules[0].id} saved in ${db.companyName}`,
+      });
+    }
 
     return NextResponse.json({
       success: true,
-      count: tagged.length,
-      message: `${tagged.length} PPM schedules saved in ${db.companyName}`,
+      count: savedSchedules.length,
+      message: `${savedSchedules.length} PPM schedules saved in ${db.companyName}`,
     });
   } catch (err: unknown) {
     if (err instanceof TenantError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });
     }
     console.error('Error saving PPM schedule in MongoDB:', err);
-    return NextResponse.json({ error: (err as any)?.message || 'Failed to save PPM schedule' }, { status: 500 });
+    return NextResponse.json({ error: (err as Error)?.message || 'Failed to save PPM schedule' }, { status: 500 });
   }
 }
 
 export async function PATCH(req: Request) {
   try {
+    const db = await getDatabase(req);
+    if (!db.sessionUser) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (!isTechnicalRole(db.sessionUser.role) && !canManageOperations(db.sessionUser.role)) {
+      return NextResponse.json({ error: 'Technical or manager role required to update PPM schedules' }, { status: 403 });
+    }
+
     const { id, updates } = await req.json();
-    if (!id || !updates) {
+    if (!id || !updates || typeof updates !== 'object') {
       return NextResponse.json({ error: 'PPM Schedule ID and updates are required' }, { status: 400 });
     }
 
-    const db = await getDatabase(req);
+    const { _id, ...safeUpdates } = updates as Record<string, unknown>;
+    const setPayload: Record<string, unknown> = {
+      ...safeUpdates,
+      company: db.companyName,
+      companySlug: db.tenant,
+    };
+
+    const unsetPayload: Record<string, string> = {};
+    if ('assignedTo' in setPayload) {
+      const trimmed = typeof setPayload.assignedTo === 'string' ? setPayload.assignedTo.trim() : '';
+      if (trimmed) {
+        setPayload.assignedTo = trimmed;
+      } else {
+        delete setPayload.assignedTo;
+        unsetPayload.assignedTo = '';
+      }
+    }
+
+    const updateDoc = Object.keys(unsetPayload).length > 0
+      ? { $set: setPayload, $unset: unsetPayload }
+      : { $set: setPayload };
+
     await db.collection('ppm_schedules').updateOne(
       { id },
-      { $set: { ...updates, company: db.companyName, companySlug: db.tenant } },
+      updateDoc,
       { upsert: true }
     );
 
@@ -92,6 +193,6 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.statusCode });
     }
     console.error('Error updating PPM schedule in MongoDB:', err);
-    return NextResponse.json({ error: (err as any)?.message || 'Failed to update PPM schedule' }, { status: 500 });
+    return NextResponse.json({ error: (err as Error)?.message || 'Failed to update PPM schedule' }, { status: 500 });
   }
 }

@@ -28,7 +28,10 @@ import { AssetHistoryModal } from '@/components/scan/AssetHistoryModal';
 import { formatAssetLocation } from '@/lib/formatters';
 import { FACTORY_UNITS, matchesUnit } from '@/lib/constants/units';
 import { normalizeRole } from '@/lib/constants/roles';
+import { canonicalCompanySlug } from '@/lib/companyIdentity';
+import { getPpmChecklistItems } from '@/lib/ppmChecklist';
 import { textValue } from '@/lib/textValue';
+import { LoadingWaveMark } from '@/components/layout/PageLoadingIndicator';
 
 interface PublicTechItem {
   uid: string;
@@ -38,32 +41,96 @@ interface PublicTechItem {
   employeeId?: string;
 }
 
-const MONTHLY_PPM_ACTIVITIES = [
-  'Lint & dust blow-off across needle bar, hook & feed mechanism',
-  'Rotary hook / looper clearance & needle-to-hook timing check',
-  'Oil sump level, wick feed & auto-lubrication pump pressure',
-  'Motor drive belt alignment & servo clutch calibration',
-  'Electrical wiring, earthing continuity & pedal switch test',
-  'Pneumatic FRL air filter drain & pressure gauge inspection',
-  'Feed dog height, throat plate & presser foot tension check',
-  'Safety finger guard, belt cover & emergency stop verification',
-] as const;
+interface PendingUnitRelocation {
+  id: string;
+  machineId: string;
+  fromUnit: string;
+  toUnit: string;
+  reason: string;
+  requestedBy: string;
+  requestedAt: string;
+  status: string;
+}
+
+interface BreakdownDraft {
+  faultType?: string;
+  urgency?: RepairUrgency;
+  faultNotes?: string;
+  attendedBy?: string;
+  reportedBy?: string;
+}
 
 const FLOOR_LINE_OPTIONS: FloorLine[] = [
   'Line 01',
   'Line 02',
   'Line 03',
   'Line 04',
+  'Line 05',
+  'Line 06',
+  'Line 07',
+  'Line 08',
   'Buffer Workshop',
-  'Cutting Department',
-  'Finishing & Pressing',
-  'Maintenance Workshop',
-  'Scrap Bay',
 ];
+
+const FAULT_OPTIONS_BY_CATEGORY: Record<string, string[]> = {
+  MACHINE: [
+    'Skipping Stitches / Looper Timing Misalignment',
+    'Thread Breakage / Tension Assembly Fault',
+    'Needle Bar Jam / Hook Collision',
+    'Oil Leak / Auto-Lubrication Pump Failure',
+    'Servo Motor / Control Box Error',
+    'Belt Slippage / Pulley Noise',
+    'Thread Trimmer Knife Blunt / Solenoid Fault',
+    'Other Mechanical / Electrical Fault',
+  ],
+  TABLE: [
+    'Table Surface Damaged / Laminate Chipped',
+    'Stand Leg Bent / Leveling Bolt Fault',
+    'Edge Binding Loose / Frame Weld Crack',
+  ],
+  CHAIR: [
+    'Pneumatic Gas Cylinder Sinking / Pressure Loss',
+    'Caster Wheel Jammed / Base Crack',
+    'Backrest / Seat Cushion Detached',
+  ],
+  LIGHT: [
+    'High-Bay / Task Light Flickering or Dead Ballast',
+    'Power Switch / Wiring Short',
+    'Mounting Bracket Loose',
+  ],
+  FAN: [
+    'Industrial Fan Motor Bearing Noise / Blade Vibration',
+    'Regulator / Capacitor Failure',
+    'Guard Grill Loose',
+  ],
+  UTILITY: [
+    'Steam Boiler Heating Element / Pressure Valve Drop',
+    'Pneumatic Compressor Air Leak / Filter Blockage',
+    'Vacuum Motor Suction Loss',
+  ],
+  VEHICLE: [
+    'Vehicle Engine / Drive System Fault',
+    'Wheel / Brake Assembly Jam',
+    'Battery / Electrical Fault',
+  ],
+  APPLIANCES: [
+    'Appliance Power Supply / Control Fault',
+    'Heating / Cooling Element Fault',
+    'Body Damage / Loose Fixture',
+  ],
+  FURNITURE: [
+    'Furniture Structural / Mounting Damage',
+    'Leveling Pad / Drawer Channel Fault',
+  ],
+};
 
 function normalizeAssetCategory(category?: string, type?: string, id?: string): string {
   const raw = (category || '').toUpperCase();
-  if (['TABLE', 'CHAIR', 'LIGHT', 'FAN', 'UTILITY', 'VEHICLE', 'APPLIANCES', 'FURNITURE', 'MACHINE'].includes(raw)) {
+  if (
+    ['TABLE', 'CHAIR', 'LIGHT', 'FAN', 'UTILITY', 'VEHICLE', 'APPLIANCES', 'FURNITURE', 'MACHINE'].includes(
+      raw
+    )
+  ) {
     return raw;
   }
   const upperType = (type || '').toUpperCase();
@@ -93,29 +160,39 @@ function assetCategoryLabel(category?: string): string {
   return labels[normalized] || 'Asset';
 }
 
-function defaultFaultForCategory(category?: string): string {
-  const normalized = normalizeAssetCategory(category);
-  if (normalized === 'TABLE') return 'Table Surface Damaged / Laminate Chipped';
-  if (normalized === 'CHAIR') return 'Pneumatic Gas Cylinder Sinking / Pressure Loss';
-  if (normalized === 'LIGHT') return 'High-Bay / Task Light Flickering or Dead Ballast';
-  if (normalized === 'FAN') return 'Industrial Fan Motor Bearing Noise / Blade Vibration';
-  if (normalized === 'UTILITY') return 'Steam Boiler Heating Element / Pressure Valve Drop';
-  if (normalized === 'VEHICLE') return 'Vehicle Engine / Drive System Fault';
-  if (normalized === 'APPLIANCES') return 'Appliance Power Supply / Control Fault';
-  if (normalized === 'FURNITURE') return 'Furniture Structural / Mounting Damage';
-  return 'Skipping Stitches / Looper Timing Misalignment';
+function readBreakdownDraft(key: string): BreakdownDraft {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as BreakdownDraft) : {};
+  } catch {
+    return {};
+  }
 }
 
-import { LoadingWaveMark } from '@/components/layout/PageLoadingIndicator';
+function formatIstMonthKey(isoDate?: string): string {
+  const dt = isoDate ? new Date(isoDate) : new Date();
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    month: 'long',
+    year: 'numeric',
+  });
+}
 
 function MobileScanContent() {
+  const params = useParams();
   const { user, isLoading: authLoading } = useAuth();
   const pathname = usePathname() || '';
   const searchParams = useSearchParams();
 
-  const pathMatch = pathname.match(/^\/([^/]+)\/scan\//)?.[1]?.toLowerCase() || '';
-  const queryCompany = (searchParams.get('company') || '').trim().toLowerCase();
-  const resolvedSlug = pathMatch || queryCompany || user?.companySlug?.toLowerCase() || 'esstee';
+  const pathMatch = canonicalCompanySlug(pathname.match(/^\/([^/]+)\/scan\//)?.[1] || '');
+  const queryCompany = canonicalCompanySlug(searchParams.get('company') || '');
+  const userSlug = canonicalCompanySlug(user?.companySlug || '');
+  const resolvedSlug = pathMatch || queryCompany || userSlug || 'esstee';
+  const machineId = typeof params?.id === 'string' ? decodeURIComponent(params.id) : '';
 
   useEffect(() => {
     if (resolvedSlug && typeof window !== 'undefined') {
@@ -133,7 +210,7 @@ function MobileScanContent() {
   }
 
   const expectedCompany = pathMatch || queryCompany;
-  if (user && expectedCompany && user.companySlug && expectedCompany !== user.companySlug.toLowerCase()) {
+  if (user && expectedCompany && userSlug && expectedCompany !== userSlug) {
     return (
       <div className="min-h-screen bg-slate-100 text-slate-800 flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-white rounded-3xl p-6 border border-slate-200 shadow-2xl text-center space-y-4">
@@ -157,13 +234,28 @@ function MobileScanContent() {
     );
   }
 
-  return <ScannedAssetWorkspace companySlug={resolvedSlug} />;
+  return (
+    <ScannedAssetWorkspace
+      key={`${resolvedSlug}:${machineId}`}
+      companySlug={resolvedSlug}
+      machineId={machineId}
+    />
+  );
 }
 
-function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
-  const params = useParams();
+function ScannedAssetWorkspace({
+  companySlug,
+  machineId,
+}: {
+  companySlug: string;
+  machineId: string;
+}) {
   const router = useRouter();
-  const machineId = typeof params?.id === 'string' ? decodeURIComponent(params.id) : '';
+  const searchParams = useSearchParams();
+  const rawTab = (searchParams.get('tab') || '').toLowerCase();
+  const ppmIdParam = (searchParams.get('ppmId') || '').trim();
+  const initialTab: 'home' | 'report' | 'ppm' | 'relocate' =
+    rawTab === 'report' || rawTab === 'ppm' || rawTab === 'relocate' ? rawTab : 'home';
 
   const { showToast } = useToast();
   const { user, role } = useAuth();
@@ -176,30 +268,71 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
       currentRole === 'HEAD_MECHANIC_MANAGER');
 
   const [machine, setMachine] = useState<Machine | null>(null);
-  const [ppmSchedules, setPpmSchedules] = useState<PPMSchedule[]>([]);
+  const [ppmList, setPpmList] = useState<PPMSchedule[]>([]);
   const [registeredTechs, setRegisteredTechs] = useState<PublicTechItem[]>([]);
+  const [pendingUnitRelocation, setPendingUnitRelocation] = useState<PendingUnitRelocation | null>(null);
   const [assetHistoryCount, setAssetHistoryCount] = useState<number>(0);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState<boolean>(Boolean(machineId));
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'home' | 'report' | 'ppm' | 'relocate'>('home');
+  // Pair tab selection with rawTab source param so URL tab changes apply without setState-in-effect
+  const [tabSelection, setTabSelection] = useState<{
+    sourceParam: string;
+    tab: 'home' | 'report' | 'ppm' | 'relocate';
+  }>({ sourceParam: rawTab, tab: initialTab });
+
+  const activeTab = tabSelection.sourceParam === rawTab ? tabSelection.tab : initialTab;
+  const setActiveTab = (nextTab: 'home' | 'report' | 'ppm' | 'relocate') => {
+    setTabSelection({ sourceParam: rawTab, tab: nextTab });
+  };
+
   const [reportSubTab, setReportSubTab] = useState<'breakdown' | 'relocation'>('breakdown');
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Breakdown Draft State
+  // Android Back / geartrack-back bridge listener
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleGearTrackBack = (event: Event) => {
+      if (isHistoryModalOpen) {
+        event.preventDefault();
+        setIsHistoryModalOpen(false);
+        return;
+      }
+      if (activeTab !== initialTab && activeTab !== 'home') {
+        event.preventDefault();
+        setTabSelection({ sourceParam: rawTab, tab: 'home' });
+      }
+    };
+    window.addEventListener('geartrack-back', handleGearTrackBack);
+    return () => {
+      window.removeEventListener('geartrack-back', handleGearTrackBack);
+    };
+  }, [isHistoryModalOpen, activeTab, initialTab, rawTab]);
+
+  // Breakdown Form Draft State (lazily restored from sessionStorage)
   const draftKey = `scan-breakdown:${companySlug}:${machineId}`;
-  const [faultCategory, setFaultCategory] = useState('Skipping Stitches / Looper Timing Misalignment');
-  const [urgency, setUrgency] = useState<RepairUrgency>('CRITICAL');
-  const [notes, setNotes] = useState('');
-  const [attendedBy, setAttendedBy] = useState('');
-  const [reportedBy, setReportedBy] = useState('');
+  const [faultType, setFaultType] = useState<string>(
+    () => readBreakdownDraft(draftKey).faultType || 'Skipping Stitches / Looper Timing Misalignment'
+  );
+  const [urgency, setUrgency] = useState<RepairUrgency>(
+    () => readBreakdownDraft(draftKey).urgency || 'CRITICAL'
+  );
+  const [faultNotes, setFaultNotes] = useState<string>(
+    () => readBreakdownDraft(draftKey).faultNotes || ''
+  );
+  const [attendedBy, setAttendedBy] = useState<string>(
+    () => readBreakdownDraft(draftKey).attendedBy || ''
+  );
+  const [reportedBy, setReportedBy] = useState<string>(
+    () => readBreakdownDraft(draftKey).reportedBy || ''
+  );
   const [guestTicketId, setGuestTicketId] = useState<string | null>(null);
 
   // Line Relocation Form
   const [targetLine, setTargetLine] = useState<FloorLine>('Line 01');
   const [targetStation, setTargetStation] = useState('Station 01');
-  const [lineRelocateReason, setLineRelocateReason] = useState('');
+  const [relocateReason, setRelocateReason] = useState('');
   const [movedBy, setMovedBy] = useState('');
   const [lineRelocateSuccess, setLineRelocateSuccess] = useState(false);
 
@@ -208,51 +341,30 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
   const [ppmNotes, setPpmNotes] = useState('');
   const [checkedActivities, setCheckedActivities] = useState<Set<string>>(new Set());
   const [ppmDoneSuccess, setPpmDoneSuccess] = useState(false);
+  const [allowAdHocPpm, setAllowAdHocPpm] = useState(false);
 
   // Unit Relocate Request Overlay
   const [targetUnit, setTargetUnit] = useState('UNIT-2');
-  const [unitRelocateReason, setUnitRelocateReason] = useState('');
+  const [reason, setReason] = useState('');
   const [unitRequestId, setUnitRequestId] = useState<string | null>(null);
-
-  // Restore breakdown draft from sessionStorage
-  useEffect(() => {
-    if (typeof window === 'undefined' || !machineId) return;
-    try {
-      const raw = sessionStorage.getItem(draftKey);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed.faultCategory) setFaultCategory(parsed.faultCategory);
-      if (parsed.urgency) setUrgency(parsed.urgency);
-      if (typeof parsed.notes === 'string') setNotes(parsed.notes);
-      if (typeof parsed.attendedBy === 'string') setAttendedBy(parsed.attendedBy);
-      if (typeof parsed.reportedBy === 'string') setReportedBy(parsed.reportedBy);
-    } catch {
-      // Ignore corrupt draft
-    }
-  }, [draftKey, machineId]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !machineId) return;
     try {
       sessionStorage.setItem(
         draftKey,
-        JSON.stringify({ faultCategory, urgency, notes, attendedBy, reportedBy })
+        JSON.stringify({ faultType, urgency, faultNotes, attendedBy, reportedBy })
       );
     } catch {
-      // Ignore quota errors
+      // Ignore storage quota issues
     }
-  }, [draftKey, machineId, faultCategory, urgency, notes, attendedBy, reportedBy]);
+  }, [draftKey, machineId, faultType, urgency, faultNotes, attendedBy, reportedBy]);
 
   // Fetch public scan payload
   useEffect(() => {
-    if (!machineId) {
-      setIsLoading(false);
-      return;
-    }
+    if (!machineId) return;
 
     let active = true;
-    setIsLoading(true);
-    setLoadError(null);
 
     fetch(
       `/api/public/scan?company=${encodeURIComponent(companySlug)}&id=${encodeURIComponent(machineId)}`,
@@ -270,13 +382,16 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
         setMachine(found);
         setTargetLine(found.currentLine || 'Line 01');
         setTargetStation(found.stationNo || 'Station 01');
-        setFaultCategory((prev) =>
-          prev === 'Skipping Stitches / Looper Timing Misalignment'
-            ? defaultFaultForCategory(normalizeAssetCategory(found.category, found.type, found.id))
-            : prev
+
+        const cat = normalizeAssetCategory(found.category, found.type, found.id);
+        const catFaults = FAULT_OPTIONS_BY_CATEGORY[cat] || FAULT_OPTIONS_BY_CATEGORY.MACHINE;
+        setFaultType((prev) =>
+          prev === 'Skipping Stitches / Looper Timing Misalignment' ? catFaults[0] : prev
         );
-        if (Array.isArray(data.ppmSchedules)) setPpmSchedules(data.ppmSchedules);
+
+        if (Array.isArray(data.ppmSchedules)) setPpmList(data.ppmSchedules);
         if (Array.isArray(data.technicians)) setRegisteredTechs(data.technicians);
+        if (data.pendingUnitRelocation) setPendingUnitRelocation(data.pendingUnitRelocation);
         if (typeof data.repairCount === 'number') setAssetHistoryCount(data.repairCount);
 
         const unitOptions = FACTORY_UNITS.filter(
@@ -308,6 +423,11 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
     return () => unsub();
   }, [user, machineId]);
 
+  const faultOptions = useMemo(() => {
+    const cat = normalizeAssetCategory(machine?.category, machine?.type, machine?.id);
+    return FAULT_OPTIONS_BY_CATEGORY[cat] || FAULT_OPTIONS_BY_CATEGORY.MACHINE;
+  }, [machine?.category, machine?.type, machine?.id]);
+
   // Sort technicians: machine's unit first, then group by unit
   const groupedTechnicians = useMemo(() => {
     const machineUnit = machine?.unit || '';
@@ -329,34 +449,39 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
     return groups;
   }, [registeredTechs, machine?.unit]);
 
-  // Active PPM schedule & checklist items
-  const activePpmSchedule = useMemo(() => {
-    return (
-      ppmSchedules.find((p) => p.status !== 'COMPLETED') ||
-      ppmSchedules[0] ||
-      null
-    );
-  }, [ppmSchedules]);
+  const currentIstMonthLabel = useMemo(() => formatIstMonthKey(), []);
 
-  const ppmChecklistItems = useMemo(() => {
-    const base = [...MONTHLY_PPM_ACTIVITIES] as string[];
-    if (activePpmSchedule?.frequency === '6-Month') {
-      base.push('Oil Service');
+  // Select matching non-completed ppmIdParam else first non-completed schedule
+  const activePpmSchedule = useMemo(() => {
+    if (ppmIdParam) {
+      const exactNonCompleted = ppmList.find(
+        (p) =>
+          p.status !== 'COMPLETED' &&
+          textValue(p.id).trim().toLowerCase() === ppmIdParam.toLowerCase()
+      );
+      if (exactNonCompleted) return exactNonCompleted;
     }
-    return base;
-  }, [activePpmSchedule?.frequency]);
+    return ppmList.find((p) => p.status !== 'COMPLETED') || null;
+  }, [ppmList, ppmIdParam]);
+
+  const completedCurrentMonthPpm = useMemo(() => {
+    return (
+      ppmList.find(
+        (p) =>
+          p.status === 'COMPLETED' &&
+          formatIstMonthKey(p.completedAt || p.lastServiced) === currentIstMonthLabel
+      ) || null
+    );
+  }, [ppmList, currentIstMonthLabel]);
+
+  const ppmChecklistItems = useMemo(
+    () => getPpmChecklistItems(activePpmSchedule?.frequency),
+    [activePpmSchedule?.frequency]
+  );
 
   const isPpmChecklistComplete =
     ppmChecklistItems.length > 0 &&
     ppmChecklistItems.every((item) => checkedActivities.has(item));
-
-  const currentIstMonthLabel = useMemo(() => {
-    return new Date().toLocaleDateString('en-IN', {
-      timeZone: 'Asia/Kolkata',
-      month: 'long',
-      year: 'numeric',
-    });
-  }, []);
 
   const destinationUnitOptions = useMemo(() => {
     return FACTORY_UNITS.filter(
@@ -366,6 +491,7 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
 
   const handleOpenPpmPage = async () => {
     setPpmDoneSuccess(false);
+    setAllowAdHocPpm(false);
     setCheckedActivities(new Set());
     try {
       const res = await fetch(
@@ -374,10 +500,10 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
       );
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data?.ppmSchedules)) setPpmSchedules(data.ppmSchedules);
+        if (Array.isArray(data?.ppmSchedules)) setPpmList(data.ppmSchedules);
       }
     } catch {
-      // Keep existing state if offline
+      // Keep cached ppmList when offline
     }
     setActiveTab('ppm');
   };
@@ -397,13 +523,17 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
         const ticketId = await createBreakdownTicket({
           machineId: machine.id,
           machineType: machine.typeName || machine.type,
-          assetCategory: normalizeAssetCategory(machine.category, machine.type, machine.id) as Machine['category'],
+          assetCategory: normalizeAssetCategory(
+            machine.category,
+            machine.type,
+            machine.id
+          ) as Machine['category'],
           assetCategoryLabel: assetCategoryLabel(machine.category),
           line: machine.currentLine,
           reportedAt: new Date().toISOString(),
           reportedBy: reporter,
-          faultCategory,
-          faultDetails: notes.trim() || 'Logged via QR sticker scan.',
+          faultCategory: faultType,
+          faultDetails: faultNotes.trim() || 'Logged via QR sticker scan.',
           urgency,
           attendedBy: attendedBy.trim() || null,
           assignedBy: user?.name || reporter,
@@ -422,8 +552,8 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
           body: JSON.stringify({
             action: 'breakdown',
             machineId: machine.id,
-            faultCategory,
-            notes: notes.trim() || 'Logged via QR sticker scan.',
+            faultCategory: faultType,
+            notes: faultNotes.trim() || 'Logged via QR sticker scan.',
             urgency,
             attendedBy: attendedBy.trim() || null,
             reportedBy: reporter,
@@ -438,7 +568,7 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
       setMachine((prev) => (prev ? { ...prev, status: 'BREAKDOWN' } : prev));
       setGuestTicketId(result.ticketId || 'BOOKED');
       if (typeof window !== 'undefined') sessionStorage.removeItem(draftKey);
-      setNotes('');
+      setFaultNotes('');
       showToast(`Breakdown #${result.ticketId} submitted`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to submit breakdown', 'error');
@@ -460,7 +590,7 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
           machine.id,
           targetLine,
           targetStation.trim() || 'Station 01',
-          lineRelocateReason.trim() || 'Line rebalancing via QR scan',
+          relocateReason.trim() || 'Line rebalancing via QR scan',
           actor
         );
         showToast(`Relocated ${machine.id} to ${targetLine}`, 'success');
@@ -474,11 +604,10 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            action: 'relocate',
             machineId: machine.id,
             targetLine,
             station: targetStation.trim() || 'Station 01',
-            reason: lineRelocateReason.trim() || 'Line rebalancing via QR scan',
+            reason: relocateReason.trim() || 'Line rebalancing via QR scan',
             movedBy: actor,
           }),
         }
@@ -496,6 +625,7 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
               previousStation: prev.stationNo,
               currentLine: targetLine,
               stationNo: targetStation.trim() || 'Station 01',
+              status: targetLine === 'Buffer Workshop' ? 'BUFFER' : 'ACTIVE',
               lastMovedAt: new Date().toISOString(),
             }
           : prev
@@ -541,7 +671,44 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
         throw new Error(result?.error || 'Failed to log PPM completion');
       }
 
+      const nowIso = new Date().toISOString();
+      if (activePpmSchedule) {
+        setPpmList((prev) =>
+          prev.map((p) =>
+            p.id === activePpmSchedule.id
+              ? {
+                  ...p,
+                  status: 'COMPLETED',
+                  lastServiced: nowIso.slice(0, 10),
+                  completedAt: nowIso,
+                  assignedTo: performedBy,
+                  technicianNotes: ppmNotes.trim() || p.technicianNotes,
+                }
+              : p
+          )
+        );
+      } else {
+        setPpmList((prev) => [
+          {
+            id: result.scheduleId || `PPM-${machine.id}`,
+            machineId: machine.id,
+            unit: machine.unit,
+            task,
+            intervalDays: 30,
+            frequency,
+            lastServiced: nowIso.slice(0, 10),
+            nextDue: nowIso.slice(0, 10),
+            status: 'COMPLETED',
+            assignedTo: performedBy,
+            completedAt: nowIso,
+            technicianNotes: ppmNotes.trim(),
+          },
+          ...prev,
+        ]);
+      }
+
       setPpmDoneSuccess(true);
+      setAllowAdHocPpm(false);
       showToast(`PPM signed off for ${machine.id}`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to complete PPM', 'error');
@@ -566,7 +733,7 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
             action: 'unit-relocation-request',
             machineId: machine.id,
             targetUnit,
-            reason: unitRelocateReason.trim() || 'Inter-unit transfer request',
+            reason: reason.trim() || 'Inter-unit transfer request',
             requestedBy: user?.name || reportedBy.trim() || 'Floor QR Scan',
           }),
         }
@@ -576,7 +743,8 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
         throw new Error(result?.error || 'Failed to submit unit relocation request');
       }
       setUnitRequestId(result.requestId || 'SUBMITTED');
-      setUnitRelocateReason('');
+      if (result.request) setPendingUnitRelocation(result.request);
+      setReason('');
       showToast(`Unit relocation request ${result.requestId} created`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unit relocation request failed', 'error');
@@ -624,24 +792,41 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
     );
   }
 
-  const backHref = user ? `/${companySlug}/dashboard` : `/${companySlug}/login`;
-  const backLabel = !user
-    ? 'Sign in'
-    : currentRole === 'CEO'
-    ? 'Executive Dashboard'
-    : 'Maintenance Dashboard';
+  const handleBackNavigation = () => {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+      return;
+    }
+    router.push(`/${companySlug}/dashboard`);
+  };
+
+  const showCompletedForMonth =
+    ppmDoneSuccess || (!activePpmSchedule && Boolean(completedCurrentMonthPpm));
+  const showNoActiveSchedule =
+    !activePpmSchedule && !completedCurrentMonthPpm && !ppmDoneSuccess && !allowAdHocPpm;
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-800 p-4 sm:p-6 pb-safe flex flex-col items-center">
       {/* ─── 2. MOBILE TOP BAR ──────────────────────────────────────────── */}
       <header className="w-full max-w-lg flex items-center justify-between gap-2 mb-4">
-        <Link
-          href={backHref}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-2xs transition"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>{backLabel}</span>
-        </Link>
+        {!user ? (
+          <Link
+            href={`/${companySlug}/login`}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-2xs transition"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Sign in</span>
+          </Link>
+        ) : (
+          <button
+            type="button"
+            onClick={handleBackNavigation}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-2xs transition cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back</span>
+          </button>
+        )}
 
         {user && (
           <div className="flex items-center gap-2">
@@ -752,7 +937,7 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
           )}
         </div>
 
-        {/* 3 Stacked Action Buttons */}
+        {/* 3 Stacked Full-Width Action Buttons */}
         <div className="bg-slate-50 p-4 flex flex-col gap-2.5">
           <button
             type="button"
@@ -770,14 +955,20 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
             <div className="flex items-center gap-3">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  activeTab === 'report' ? 'bg-white/15 text-white' : 'bg-rose-50 text-rose-600 border border-rose-200'
+                  activeTab === 'report'
+                    ? 'bg-white/15 text-white'
+                    : 'bg-rose-50 text-rose-600 border border-rose-200'
                 }`}
               >
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
                 <div className="text-sm font-extrabold">Breakdown / Line Changes</div>
-                <div className={`text-[11px] ${activeTab === 'report' ? 'text-rose-100' : 'text-slate-500'}`}>
+                <div
+                  className={`text-[11px] ${
+                    activeTab === 'report' ? 'text-rose-100' : 'text-slate-500'
+                  }`}
+                >
                   Report urgent machine fault or relocate floor line
                 </div>
               </div>
@@ -797,14 +988,20 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
             <div className="flex items-center gap-3">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  activeTab === 'ppm' ? 'bg-white/15 text-white' : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                  activeTab === 'ppm'
+                    ? 'bg-white/15 text-white'
+                    : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
                 }`}
               >
                 <CalendarCheck className="w-5 h-5" />
               </div>
               <div>
                 <div className="text-sm font-extrabold">PPM</div>
-                <div className={`text-[11px] ${activeTab === 'ppm' ? 'text-emerald-100' : 'text-slate-500'}`}>
+                <div
+                  className={`text-[11px] ${
+                    activeTab === 'ppm' ? 'text-emerald-100' : 'text-slate-500'
+                  }`}
+                >
                   Execute scheduled preventive maintenance checklist
                 </div>
               </div>
@@ -827,14 +1024,20 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
             <div className="flex items-center gap-3">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                  activeTab === 'relocate' ? 'bg-white/15 text-white' : 'bg-indigo-50 text-indigo-600 border border-indigo-200'
+                  activeTab === 'relocate'
+                    ? 'bg-white/15 text-white'
+                    : 'bg-indigo-50 text-indigo-600 border border-indigo-200'
                 }`}
               >
                 <ArrowRightLeft className="w-5 h-5" />
               </div>
               <div>
                 <div className="text-sm font-extrabold">Unit Relocate</div>
-                <div className={`text-[11px] ${activeTab === 'relocate' ? 'text-indigo-100' : 'text-slate-500'}`}>
+                <div
+                  className={`text-[11px] ${
+                    activeTab === 'relocate' ? 'text-indigo-100' : 'text-slate-500'
+                  }`}
+                >
                   Request inter-unit equipment transfer approval
                 </div>
               </div>
@@ -851,21 +1054,25 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
             <button
               type="button"
               onClick={() => setActiveTab('home')}
-              aria-label="Back to asset hub"
+              aria-label="Back to scanned asset"
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">Breakdown / Line Changes</h2>
-              <p className="text-[11px] font-mono text-slate-500">{machine.id} • {machine.currentLine}</p>
+              <p className="text-[11px] font-mono text-slate-500">
+                {machine.id} • {machine.currentLine}
+              </p>
             </div>
           </div>
 
           <div className="w-full max-w-lg mx-auto p-4 sm:p-6 space-y-4">
-            <div className="grid grid-cols-2 gap-2 p-1 bg-white rounded-2xl border border-slate-200">
+            <div role="tablist" className="grid grid-cols-2 gap-2 p-1 bg-white rounded-2xl border border-slate-200">
               <button
                 type="button"
+                role="tab"
+                aria-selected={reportSubTab === 'breakdown'}
                 onClick={() => setReportSubTab('breakdown')}
                 className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                   reportSubTab === 'breakdown'
@@ -873,10 +1080,12 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
                     : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                Book Breakdown Call
+                Book Breakdown
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={reportSubTab === 'relocation'}
                 onClick={() => setReportSubTab('relocation')}
                 className={`py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
                   reportSubTab === 'relocation'
@@ -884,12 +1093,15 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
                     : 'text-slate-600 hover:bg-slate-50'
                 }`}
               >
-                Line Relocation
+                Line Relocate
               </button>
             </div>
 
             {reportSubTab === 'breakdown' ? (
-              <form onSubmit={handleBreakdownSubmit} className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs text-xs">
+              <form
+                onSubmit={handleBreakdownSubmit}
+                className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs text-xs"
+              >
                 {guestTicketId && (
                   <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-1">
                     <div className="font-bold flex items-center gap-1.5">
@@ -901,52 +1113,98 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
                 )}
 
                 <div className="space-y-1">
-                  <label className="font-bold text-slate-700 uppercase block">Fault Category *</label>
-                  <input
+                  <label className="font-bold text-slate-700 uppercase block">Fault Type *</label>
+                  <select
                     required
-                    value={faultCategory}
-                    onChange={(e) => setFaultCategory(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
-                  />
+                    value={faultType}
+                    onChange={(e) => setFaultType(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800"
+                  >
+                    {!faultOptions.includes(faultType) && (
+                      <option value={faultType}>{faultType}</option>
+                    )}
+                    {faultOptions.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 uppercase block">Urgency</label>
-                    <select
-                      value={urgency}
-                      onChange={(e) => setUrgency(e.target.value as RepairUrgency)}
-                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                <div className="space-y-1.5">
+                  <span className="font-bold text-slate-700 uppercase block">Severity *</span>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label
+                      className={`p-3 rounded-2xl border cursor-pointer transition flex items-start gap-2 ${
+                        urgency === 'CRITICAL'
+                          ? 'bg-rose-50 border-rose-400 text-rose-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
                     >
-                      <option value="CRITICAL">CRITICAL (Line Stop)</option>
-                      <option value="WARNING">WARNING (Minor Fault)</option>
-                    </select>
-                  </div>
+                      <input
+                        type="radio"
+                        name="urgency"
+                        value="CRITICAL"
+                        checked={urgency === 'CRITICAL'}
+                        onChange={() => setUrgency('CRITICAL')}
+                        className="mt-0.5 accent-rose-600 cursor-pointer"
+                      />
+                      <div>
+                        <div className="font-extrabold">CRITICAL</div>
+                        <div className="text-[10px] opacity-80">Production line stopped</div>
+                      </div>
+                    </label>
 
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700 uppercase block">Assign Mechanic</label>
-                    <select
-                      value={attendedBy}
-                      onChange={(e) => setAttendedBy(e.target.value)}
-                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                    <label
+                      className={`p-3 rounded-2xl border cursor-pointer transition flex items-start gap-2 ${
+                        urgency === 'WARNING'
+                          ? 'bg-amber-50 border-amber-400 text-amber-900'
+                          : 'bg-slate-50 border-slate-200 text-slate-700'
+                      }`}
                     >
-                      <option value="">-- Open Floor Queue --</option>
-                      {Object.entries(groupedTechnicians).map(([unitName, techs]) => (
-                        <optgroup key={unitName} label={unitName}>
-                          {techs.map((t) => (
-                            <option key={t.uid || t.name} value={t.name}>
-                              {t.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                    </select>
+                      <input
+                        type="radio"
+                        name="urgency"
+                        value="WARNING"
+                        checked={urgency === 'WARNING'}
+                        onChange={() => setUrgency('WARNING')}
+                        className="mt-0.5 accent-amber-600 cursor-pointer"
+                      />
+                      <div>
+                        <div className="font-extrabold">WARNING</div>
+                        <div className="text-[10px] opacity-80">Minor fault / running</div>
+                      </div>
+                    </label>
                   </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700 uppercase block">
+                    Assign Technician (Optional)
+                  </label>
+                  <select
+                    value={attendedBy}
+                    onChange={(e) => setAttendedBy(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    <option value="">-- Open Floor Queue --</option>
+                    {Object.entries(groupedTechnicians).map(([unitName, techs]) => (
+                      <optgroup key={unitName} label={unitName}>
+                        {techs.map((t) => (
+                          <option key={t.uid || t.name} value={t.name}>
+                            {t.name} ({t.role})
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
                 </div>
 
                 {!user && (
                   <div className="space-y-1">
-                    <label className="font-bold text-slate-700 uppercase block">Reported By (Name / Line)</label>
+                    <label className="font-bold text-slate-700 uppercase block">
+                      Reported By (Name / Line)
+                    </label>
                     <input
                       value={reportedBy}
                       onChange={(e) => setReportedBy(e.target.value)}
@@ -957,11 +1215,11 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
                 )}
 
                 <div className="space-y-1">
-                  <label className="font-bold text-slate-700 uppercase block">Notes / Symptoms</label>
+                  <label className="font-bold text-slate-700 uppercase block">Fault Notes</label>
                   <textarea
                     rows={3}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
+                    value={faultNotes}
+                    onChange={(e) => setFaultNotes(e.target.value)}
                     placeholder="Describe needle jam, motor noise, oil leak..."
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
@@ -976,11 +1234,16 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleRelocateSubmit} className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs text-xs">
+              <form
+                onSubmit={handleRelocateSubmit}
+                className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs text-xs"
+              >
                 {lineRelocateSuccess && (
                   <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>Asset moved to {machine.currentLine} ({machine.stationNo})</span>
+                    <span>
+                      Asset moved to {machine.currentLine} ({machine.stationNo})
+                    </span>
                   </div>
                 )}
 
@@ -1027,8 +1290,8 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
                   <label className="font-bold text-slate-700 uppercase block">Relocation Reason *</label>
                   <input
                     required
-                    value={lineRelocateReason}
-                    onChange={(e) => setLineRelocateReason(e.target.value)}
+                    value={relocateReason}
+                    onChange={(e) => setRelocateReason(e.target.value)}
                     placeholder="Style changeover / line balancing"
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
@@ -1054,27 +1317,40 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
             <button
               type="button"
               onClick={() => setActiveTab('home')}
-              aria-label="Back to asset hub"
+              aria-label="Back to scanned asset"
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">Preventive Maintenance (PPM)</h2>
-              <p className="text-[11px] font-mono text-slate-500">{machine.id} • {currentIstMonthLabel}</p>
+              <p className="text-[11px] font-mono text-slate-500">
+                {machine.id} • {currentIstMonthLabel} checklist
+              </p>
             </div>
           </div>
 
-          <form onSubmit={handlePpmSubmit} className="w-full max-w-lg mx-auto p-4 sm:p-6 space-y-4 text-xs">
-            <div className="bg-white rounded-3xl border border-slate-200 p-4 flex items-center justify-between gap-3">
-              <div>
-                <div className="text-[10px] font-bold uppercase text-slate-400">Schedule Status</div>
-                <div className="font-bold text-slate-900 mt-0.5">
-                  {activePpmSchedule ? `${activePpmSchedule.frequency} · ${activePpmSchedule.task}` : 'Ad-Hoc Monthly Checklist'}
+          <div className="w-full max-w-lg mx-auto p-4 sm:p-6 space-y-4 text-xs">
+            <div className="bg-white rounded-3xl border border-slate-200 p-4 flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-slate-400">
+                  {currentIstMonthLabel} checklist
                 </div>
-                {activePpmSchedule?.nextDue && (
-                  <div className="text-[11px] font-mono text-slate-500 flex items-center gap-1 mt-0.5">
-                    <Clock className="w-3 h-3" /> Due: {activePpmSchedule.nextDue}
+                <div className="font-bold text-slate-900">
+                  {activePpmSchedule
+                    ? `${activePpmSchedule.frequency} · ${activePpmSchedule.task}`
+                    : completedCurrentMonthPpm
+                    ? `${completedCurrentMonthPpm.frequency} · ${completedCurrentMonthPpm.task}`
+                    : 'No active PPM schedule'}
+                </div>
+                {activePpmSchedule && (
+                  <div className="text-[11px] font-mono text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> Due: {activePpmSchedule.nextDue}
+                    </span>
+                    {activePpmSchedule.assignedTo && (
+                      <span>• Assignee: {activePpmSchedule.assignedTo}</span>
+                    )}
                   </div>
                 )}
               </div>
@@ -1083,92 +1359,133 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
               </span>
             </div>
 
-            {ppmDoneSuccess && (
-              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>PPM Checklist completed &amp; recorded!</span>
+            {showCompletedForMonth ? (
+              <div className="bg-white rounded-3xl border border-emerald-200 p-5 space-y-3 shadow-xs">
+                <div className="flex items-center gap-2 text-emerald-800 font-extrabold text-sm">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <span>PPM completed for {currentIstMonthLabel}</span>
+                </div>
+                <p className="text-slate-600 leading-relaxed">
+                  Signed off by{' '}
+                  <strong>
+                    {completedCurrentMonthPpm?.assignedTo ||
+                      user?.name ||
+                      ppmPerformedBy ||
+                      'Floor Technician'}
+                  </strong>
+                  {completedCurrentMonthPpm?.technicianNotes
+                    ? ` — "${completedCurrentMonthPpm.technicianNotes}"`
+                    : '.'}
+                </p>
               </div>
-            )}
-
-            <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold text-slate-900 uppercase tracking-wider text-[11px]">
-                  Inspection Checklist ({checkedActivities.size}/{ppmChecklistItems.length})
-                </h3>
+            ) : showNoActiveSchedule ? (
+              <div className="bg-white rounded-3xl border border-slate-200 p-6 text-center space-y-3 shadow-xs">
+                <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                  <CalendarCheck className="w-5 h-5" />
+                </div>
+                <div className="space-y-1">
+                  <div className="text-sm font-extrabold text-slate-900">
+                    No active PPM schedule
+                  </div>
+                  <p className="text-slate-500 leading-relaxed">
+                    No pending or due PPM schedule is currently assigned to {machine.id}.
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setCheckedActivities(new Set(ppmChecklistItems))}
-                  className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  onClick={() => setAllowAdHocPpm(true)}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                 >
-                  Check all
+                  Run Ad-Hoc Monthly Checklist
                 </button>
               </div>
+            ) : (
+              <form onSubmit={handlePpmSubmit} className="bg-white rounded-3xl border border-slate-200 p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-slate-900 uppercase tracking-wider text-[11px]">
+                    Inspection Checklist ({checkedActivities.size}/{ppmChecklistItems.length})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setCheckedActivities(new Set(ppmChecklistItems))}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    Check all
+                  </button>
+                </div>
 
-              <div className="space-y-2">
-                {ppmChecklistItems.map((item) => {
-                  const checked = checkedActivities.has(item);
-                  return (
-                    <label
-                      key={item}
-                      className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
-                        checked
-                          ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950'
-                          : 'bg-slate-50 border-slate-200 text-slate-700'
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => {
-                          setCheckedActivities((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(item)) next.delete(item);
-                            else next.add(item);
-                            return next;
-                          });
-                        }}
-                        className="mt-0.5 w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
-                      />
-                      <span className="font-medium leading-snug">{item}</span>
-                    </label>
-                  );
-                })}
-              </div>
+                <div className="space-y-2">
+                  {ppmChecklistItems.map((item, idx) => {
+                    const checked = checkedActivities.has(item);
+                    return (
+                      <label
+                        key={item}
+                        className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
+                          checked
+                            ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950'
+                            : 'bg-slate-50 border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setCheckedActivities((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(item)) next.delete(item);
+                              else next.add(item);
+                              return next;
+                            });
+                          }}
+                          className="mt-0.5 w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0"
+                        />
+                        <span className="font-medium leading-snug">
+                          {idx + 1}. {item}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
 
-              {!user && (
-                <div className="space-y-1 pt-2">
-                  <label className="font-bold text-slate-700 uppercase block">Performed By *</label>
-                  <input
-                    required
-                    value={ppmPerformedBy}
-                    onChange={(e) => setPpmPerformedBy(e.target.value)}
-                    placeholder="Technician name"
+                {!user && (
+                  <div className="space-y-1 pt-2">
+                    <label className="font-bold text-slate-700 uppercase block">Completed by *</label>
+                    <input
+                      required
+                      value={ppmPerformedBy}
+                      onChange={(e) => setPpmPerformedBy(e.target.value)}
+                      placeholder="Technician name"
+                      className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-1 pt-1">
+                  <label className="font-bold text-slate-700 uppercase block">Additional notes</label>
+                  <textarea
+                    rows={2}
+                    value={ppmNotes}
+                    onChange={(e) => setPpmNotes(e.target.value)}
+                    placeholder="Observations, parts replaced, oil level notes..."
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
                   />
                 </div>
-              )}
 
-              <div className="space-y-1 pt-1">
-                <label className="font-bold text-slate-700 uppercase block">Inspection Notes</label>
-                <textarea
-                  rows={2}
-                  value={ppmNotes}
-                  onChange={(e) => setPpmNotes(e.target.value)}
-                  placeholder="Observations, parts replaced, oil level notes..."
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={!isPpmChecklistComplete || isSubmitting}
-                className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Check className="w-4 h-4" />
-                <span>{isSubmitting ? 'Submitting...' : 'Complete & Sign Off PPM'}</span>
-              </button>
-            </div>
-          </form>
+                <button
+                  type="submit"
+                  disabled={!isPpmChecklistComplete || isSubmitting}
+                  className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>
+                    {isSubmitting
+                      ? 'Submitting...'
+                      : `Complete PPM (${checkedActivities.size}/${ppmChecklistItems.length})`}
+                  </span>
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       )}
 
@@ -1179,7 +1496,7 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
             <button
               type="button"
               onClick={() => setActiveTab('home')}
-              aria-label="Back to asset hub"
+              aria-label="Back to scanned asset"
               className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -1192,54 +1509,76 @@ function ScannedAssetWorkspace({ companySlug }: { companySlug: string }) {
             </div>
           </div>
 
-          <form onSubmit={handleUnitRelocationRequest} className="w-full max-w-lg mx-auto p-4 sm:p-6 space-y-4 text-xs">
-            <div className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs">
-              {unitRequestId && (
-                <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 space-y-1">
-                  <div className="font-bold flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-indigo-600" />
-                    <span>Unit Relocation Request Submitted</span>
-                  </div>
-                  <div className="font-mono font-black text-sm">{unitRequestId}</div>
+          <div className="w-full max-w-lg mx-auto p-4 sm:p-6 space-y-4 text-xs">
+            {unitRequestId && (
+              <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 space-y-1">
+                <div className="font-bold flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-indigo-600" />
+                  <span>Request {unitRequestId} submitted</span>
                 </div>
-              )}
-
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 uppercase block">Destination Unit *</label>
-                <select
-                  value={targetUnit}
-                  onChange={(e) => setTargetUnit(e.target.value)}
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
-                >
-                  {destinationUnitOptions.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
               </div>
+            )}
 
-              <div className="space-y-1">
-                <label className="font-bold text-slate-700 uppercase block">Justification *</label>
-                <textarea
-                  required
-                  rows={3}
-                  value={unitRelocateReason}
-                  onChange={(e) => setUnitRelocateReason(e.target.value)}
-                  placeholder="Order transfer, line balancing, or unit maintenance..."
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
+            {pendingUnitRelocation ? (
+              <div className="bg-amber-50 rounded-3xl border border-amber-200 p-5 space-y-2 shadow-xs">
+                <div className="font-extrabold text-amber-900 flex items-center gap-2 text-sm">
+                  <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Unit relocation request pending</span>
+                </div>
+                <p className="text-amber-900 leading-relaxed">
+                  Transfer <strong>{pendingUnitRelocation.fromUnit}</strong> →{' '}
+                  <strong>{pendingUnitRelocation.toUnit}</strong> ({pendingUnitRelocation.id})
+                </p>
+                <div className="text-[11px] text-amber-800 space-y-0.5">
+                  <div>Reason: {pendingUnitRelocation.reason}</div>
+                  <div>
+                    Requested by {pendingUnitRelocation.requestedBy} on{' '}
+                    {new Date(pendingUnitRelocation.requestedAt).toLocaleDateString('en-IN')}
+                  </div>
+                </div>
               </div>
-
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-sm cursor-pointer"
+            ) : (
+              <form
+                onSubmit={handleUnitRelocationRequest}
+                className="bg-white rounded-3xl border border-slate-200 p-5 space-y-4 shadow-xs"
               >
-                {isSubmitting ? 'Submitting...' : 'Submit Unit Relocation Request'}
-              </button>
-            </div>
-          </form>
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700 uppercase block">Destination Unit *</label>
+                  <select
+                    value={targetUnit}
+                    onChange={(e) => setTargetUnit(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
+                  >
+                    {destinationUnitOptions.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold text-slate-700 uppercase block">Reason *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="Order transfer, line balancing, or unit maintenance..."
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full py-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-sm cursor-pointer"
+                >
+                  {isSubmitting ? 'Submitting...' : 'Submit Unit Relocation Request'}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       )}
 

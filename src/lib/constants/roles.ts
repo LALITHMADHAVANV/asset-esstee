@@ -47,6 +47,32 @@ export function normalizeRole(role?: string | null): UserRole {
   return clean as UserRole;
 }
 
+const TECHNICAL_ROLES = new Set<string>([
+  'SENIOR_MECHANIC',
+  'MECHANIC',
+  'SERVICE_MECHANIC',
+  'SENIOR_ELECTRICIAN',
+  'ELECTRICIAN',
+]);
+
+const OPERATIONS_MANAGER_ROLES = new Set<string>([
+  'ADMIN',
+  'ASSET_MANAGER',
+  'HEAD_MECHANIC_MANAGER',
+  'SENIOR_MECHANIC',
+  'SENIOR_ELECTRICIAN',
+]);
+
+export function isTechnicalRole(role?: string | null): boolean {
+  if (!role) return false;
+  return TECHNICAL_ROLES.has(normalizeRole(role));
+}
+
+export function canManageOperations(role?: string | null): boolean {
+  if (!role) return false;
+  return OPERATIONS_MANAGER_ROLES.has(normalizeRole(role));
+}
+
 /**
  * Checks whether a given role is allowed to view a specific route path.
  */

@@ -142,6 +142,18 @@ export function Sidebar() {
     closeMobileNav();
   }, [pathname, closeMobileNav]);
 
+  useEffect(() => {
+    if (!isMobileOpen || typeof window === 'undefined') return;
+    const handleGearTrackBack = (event: Event) => {
+      event.preventDefault();
+      closeMobileNav();
+    };
+    window.addEventListener('geartrack-back', handleGearTrackBack);
+    return () => {
+      window.removeEventListener('geartrack-back', handleGearTrackBack);
+    };
+  }, [isMobileOpen, closeMobileNav]);
+
   const currentRole = useMemo(() => normalizeRole(user?.role || role), [user?.role, role]);
 
   const todayGreeting = useMemo(() => {
@@ -448,7 +460,7 @@ export function Sidebar() {
   const sidebarContent = (
     <div className="workspace-sidebar flex flex-col h-full select-none border-r border-slate-800 bg-slate-900 text-slate-200">
       {/* Top Brand Header (GEAR TRACK) + Dynamic Greeting */}
-      <div className="px-4 py-4 border-b border-slate-800 flex flex-col gap-1.5">
+      <div className="px-4 py-4 pt-[max(1rem,env(safe-area-inset-top))] md:pt-4 border-b border-slate-800 flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2">
           <Link href={`/${companySlug}/dashboard`} className="workspace-brand group flex items-center gap-2.5 min-w-0">
             <span className="bg-white/95 rounded-xl p-1 shadow-xs shrink-0 inline-flex items-center justify-center" aria-hidden="true">

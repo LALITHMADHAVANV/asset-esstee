@@ -19,6 +19,12 @@ const config: CapacitorConfig = {
     cleartext: serverUrl.startsWith('http://'),
     allowNavigation: [serverHost],
   },
+  plugins: {
+    SystemBars: {
+      style: 'LIGHT',
+      insetsHandling: 'disable',
+    },
+  },
 };
 
 export default config;

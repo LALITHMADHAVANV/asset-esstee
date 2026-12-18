@@ -4,6 +4,7 @@ import { textValue } from '@/lib/textValue';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Bell,
   AlertTriangle,
@@ -41,6 +42,7 @@ import {
   Crown,
   Zap,
   Lock,
+  Play,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -62,6 +64,7 @@ import {
   subscribeNotifications,
   assignRepairTicket,
   startRepairTicket,
+  startPPMTask,
   rejectRepairTicket,
   acknowledgeAppNotification,
   approveRequisition,
@@ -126,8 +129,13 @@ export interface UnifiedNotificationItem {
 }
 
 export default function NotificationsPage() {
+  const router = useRouter();
   const { user, role } = useAuth();
   const { showToast } = useToast();
+  const companySlug = useMemo(
+    () => textValue(user?.companySlug || 'esstee').toLowerCase(),
+    [user?.companySlug]
+  );
 
   const currentRole = useMemo(() => {
     return normalizeRole(user?.role || role);
@@ -357,9 +365,26 @@ export default function NotificationsPage() {
       }
     });
 
-    // 2. Process Overdue PPMs
+    // 2. Process Overdue, Due Soon, In Progress, and Assigned PPMs
+    const todayStart = new Date(nowMs);
+    todayStart.setHours(0, 0, 0, 0);
+
     ppmSchedules.forEach((ppm) => {
-      if (ppm.status === 'OVERDUE' || (ppm.status === 'PENDING' && new Date(ppm.nextDue).getTime() < nowMs)) {
+      if (ppm.status === 'COMPLETED') return;
+
+      const dueDate = new Date(ppm.nextDue);
+      dueDate.setHours(0, 0, 0, 0);
+      const diffDays = Number.isNaN(dueDate.getTime())
+        ? 999
+        : Math.round((dueDate.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24));
+
+      const isOverdue = ppm.status === 'OVERDUE' || diffDays < 0;
+      const isDueToday = diffDays === 0;
+      const isDueSoon = ppm.status === 'DUE_SOON' || (diffDays > 0 && diffDays <= 7);
+      const isInProgress = ppm.status === 'IN_PROGRESS' || Boolean(ppm.startedAt);
+      const isAssigned = Boolean(textValue(ppm.assignedTo).trim());
+
+      if (isOverdue || isDueToday || isDueSoon || isInProgress || isAssigned) {
         const matchingMachine = machines.find(
           (m) => textValue(m.id).toLowerCase() === textValue((ppm.machineId || '')).toLowerCase()
         );
@@ -374,12 +399,22 @@ export default function NotificationsPage() {
           ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'ADMIN', 'ASSET_MANAGER']
           : ['MECHANIC', 'SENIOR_MECHANIC', 'ADMIN', 'ASSET_MANAGER'];
 
+        const statusPrefix = isInProgress
+          ? '🔧 PPM In Progress'
+          : isOverdue
+          ? '⏱️ PPM Overdue'
+          : isDueToday
+          ? '📅 PPM Due Today'
+          : isDueSoon
+          ? '⏰ PPM Due Soon'
+          : '📋 PPM Assigned';
+
         list.push({
           id: `NOTIF-PPM-${ppm.id}`,
           category: 'PPM_OVERDUE',
-          severity: 'WARNING',
-          title: `⏱️ PPM Overdue: ${ppm.machineId} (${ppm.frequency})`,
-          message: `${ppm.task} on ${line} (${stationNo}) was due on ${ppm.nextDue}. Machine requires immediate calibration & servicing.`,
+          severity: isOverdue ? 'CRITICAL' : isDueToday || isDueSoon || isInProgress ? 'WARNING' : 'INFO',
+          title: `${statusPrefix}: ${ppm.machineId} (${ppm.frequency})`,
+          message: `${ppm.task} on ${line} (${stationNo})${ppm.assignedTo ? ` • Assigned to ${ppm.assignedTo}` : ''} • Due ${ppm.nextDue}.`,
           timestamp: ppm.nextDue,
           machineId: ppm.machineId,
           machineName,
@@ -387,8 +422,9 @@ export default function NotificationsPage() {
           stationNo,
           unit,
           faultCategory: 'Preventive Maintenance Service',
-          elapsedMinutes: 60,
-          elapsedSeconds: 3600,
+          attendedBy: ppm.assignedTo || null,
+          elapsedMinutes: isOverdue ? Math.max(60, Math.abs(diffDays) * 60) : 15,
+          elapsedSeconds: isOverdue ? Math.max(3600, Math.abs(diffDays) * 3600) : 900,
           isUnattended5Mins: false,
           targetRoles,
           targetTrade,
@@ -496,6 +532,16 @@ export default function NotificationsPage() {
     // MY_ROLE auto-scoping based on logged-in user
     if (scope === 'MY_ROLE') {
       if (isAdmin) return true; // Admins and Asset Managers see plant-wide alerts by default
+      const assignedLower = textValue(item.rawPpm?.assignedTo).trim().toLowerCase();
+      const userFull = textValue(user?.name).trim().toLowerCase();
+      const userHandle = textValue(user?.username).trim().toLowerCase();
+      if (
+        assignedLower &&
+        ((userFull && (assignedLower === userFull || assignedLower === userFull.split(' ')[0])) ||
+          (userHandle && assignedLower === userHandle))
+      ) {
+        return true;
+      }
       if (currentRole === 'MECHANIC') {
         return (
           item.targetTrade === 'MECHANIC' ||
@@ -674,6 +720,19 @@ export default function NotificationsPage() {
 
   // Only line floor mechanics & electricians can attend directly on the floor
   const canAttendDirectly = currentRole === 'MECHANIC' || currentRole === 'ELECTRICIAN';
+
+  const handleStartPPMFromNotification = async (ppm: PPMSchedule) => {
+    try {
+      await startPPMTask(ppm.id, user?.name || 'Technician');
+      showToast(`Started PPM checklist for ${ppm.machineId}`, 'success');
+      router.push(
+        `/${companySlug}/scan/${encodeURIComponent(ppm.machineId)}?tab=ppm&ppmId=${encodeURIComponent(ppm.id)}`
+      );
+    } catch (e) {
+      console.error(e);
+      showToast('Failed to start PPM task', 'error');
+    }
+  };
 
   // Immediate "Attend Work Myself" handler (field technicians only)
   const handleAttendNow = async (item: UnifiedNotificationItem) => {
@@ -1301,6 +1360,23 @@ export default function NotificationsPage() {
 
                   {/* Right quick actions */}
                   <div className="flex items-center gap-2 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+                    {/* Start / Open Checklist Button for PPM Alerts */}
+                    {item.rawPpm && item.rawPpm.status !== 'COMPLETED' && (
+                      <button
+                        type="button"
+                        onClick={() => handleStartPPMFromNotification(item.rawPpm!)}
+                        className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-2xs flex items-center gap-1 cursor-pointer"
+                        title="Open QR PPM checklist for this machine"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>
+                          {item.rawPpm.status === 'IN_PROGRESS' || Boolean(item.rawPpm.startedAt)
+                            ? 'Checklist'
+                            : 'Start'}
+                        </span>
+                      </button>
+                    )}
+
                     {/* Quick Attend Button: ONLY shown to field line mechanics / electricians for defect tickets */}
                     {isUnattended && canAttendDirectly && (
                       <button
@@ -1568,15 +1644,31 @@ export default function NotificationsPage() {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                handleDismiss(item.id);
-                              }}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
-                            >
-                              Acknowledge
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              {item.rawPpm && item.rawPpm.status !== 'COMPLETED' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartPPMFromNotification(item.rawPpm!)}
+                                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                                >
+                                  <Play className="w-3 h-3" />
+                                  <span>
+                                    {item.rawPpm.status === 'IN_PROGRESS' || Boolean(item.rawPpm.startedAt)
+                                      ? 'Checklist'
+                                      : 'Start'}
+                                  </span>
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleDismiss(item.id);
+                                }}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                              >
+                                Acknowledge
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}

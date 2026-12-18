@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useRouter } from 'next/navigation';
 import {
   CalendarCheck,
   CalendarDays,
@@ -17,6 +18,7 @@ import {
   ClipboardList,
   Clock,
   ShieldCheck,
+  Wrench,
 } from 'lucide-react';
 import {
   Machine,
@@ -31,14 +33,16 @@ import {
   subscribeRepairs,
   createPPMSchedule,
   createBulkPPMSchedules,
+  startPPMTask,
   completePPMTask,
   apiFetch,
 } from '@/lib/services/cmmsService';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
-import { matchesUnit, isUserAdmin } from '@/lib/constants/units';
-import { normalizeRole } from '@/lib/constants/roles';
+import { matchesUnit, isUserAdmin, getFactoryUnitsFromSettings } from '@/lib/constants/units';
+import { normalizeRole, isTechnicalRole, canManageOperations } from '@/lib/constants/roles';
+import { MONTHLY_PPM_ACTIVITIES, SIX_MONTH_PPM_EXTRA_ACTIVITY } from '@/lib/ppmChecklist';
 import { textValue } from '@/lib/textValue';
 
 type PpmCategory = 'ALL' | 'ACTIVE' | 'OVERDUE' | 'DUE_SOON' | 'COMPLETED';
@@ -87,46 +91,36 @@ interface MonthCellStatus {
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
-const MONTHLY_PPM_ACTIVITIES = [
-  'Lint & dust blow-off across needle bar, hook & feed mechanism',
-  'Rotary hook / looper clearance & needle-to-hook timing inspection',
-  'Oil sump level, wick feed & auto-lubrication pump pressure check',
-  'Motor drive V-belt / pulley alignment & servo clutch calibration',
-  'Electrical wiring, earthing continuity & foot-pedal switch check',
-  'Pneumatic FRL air filter drain, hose seal & pressure regulator check',
-  'Feed dog height, throat plate burr & presser foot spring tension',
-  'Thread trimmer knife sharpness & tension disc assembly cleaning',
-  'Safety finger guard, belt cover & emergency stop verification',
-  'Test run stitch quality & vibration audit at production speed',
-] as const;
-
-const TECHNICAL_ROLES = new Set([
-  'SENIOR_MECHANIC',
-  'MECHANIC',
-  'SERVICE_MECHANIC',
-  'SENIOR_ELECTRICIAN',
-  'ELECTRICIAN',
-]);
-
-function isTechnicalRole(role?: string | null): boolean {
-  if (!role) return false;
-  return TECHNICAL_ROLES.has(normalizeRole(role));
-}
-
 function hasAllUnitsAccess(unit?: string | null): boolean {
   const clean = textValue(unit).trim().toLowerCase();
   return !clean || clean === 'all' || clean === 'all units' || clean === 'plant-wide';
 }
 
-function canManageOperations(role?: string | null): boolean {
-  const norm = normalizeRole(role);
-  return (
-    norm === 'ADMIN' ||
-    norm === 'ASSET_MANAGER' ||
-    norm === 'HEAD_MECHANIC_MANAGER' ||
-    norm === 'SENIOR_MECHANIC' ||
-    norm === 'SENIOR_ELECTRICIAN'
-  );
+function matchesAssignee(
+  assignedTo?: string | null,
+  userName?: string | null,
+  username?: string | null
+): boolean {
+  const assigned = textValue(assignedTo).trim().toLowerCase();
+  if (!assigned) return false;
+  const full = textValue(userName).trim().toLowerCase();
+  const handle = textValue(username).trim().toLowerCase();
+  if (full && (assigned === full || assigned === full.split(' ')[0])) return true;
+  if (handle && assigned === handle) return true;
+  return false;
+}
+
+function renderSixMonthAggregateCell(cells: MonthCellStatus[]) {
+  if (cells.some((c) => c.status === 'DONE')) {
+    return <Check className="w-4 h-4 text-emerald-600 mx-auto" />;
+  }
+  if (cells.some((c) => c.status === 'OVERDUE')) {
+    return <X className="w-4 h-4 text-rose-500 mx-auto" />;
+  }
+  if (cells.some((c) => c.status === 'UPCOMING')) {
+    return <Clock className="w-3.5 h-3.5 text-amber-500 mx-auto" />;
+  }
+  return <span className="text-slate-300 font-mono">—</span>;
 }
 
 function toDateKey(d: Date): string {
@@ -273,11 +267,13 @@ function PpmStatusMark({ cell, monthLabel, machineId, onClick }: PpmStatusMarkPr
 }
 
 export default function PPMSchedulerPage() {
+  const router = useRouter();
   const { showToast } = useToast();
   const { user, role } = useAuth();
   const { selectedUnit, setSelectedUnit } = useNav();
 
   const currentRole = normalizeRole(user?.role || role);
+  const companySlug = textValue(user?.companySlug || 'esstee').toLowerCase();
   const canSwitchUnits = isUserAdmin(currentRole);
   const canBulkSchedule = canManageOperations(currentRole);
 
@@ -285,6 +281,7 @@ export default function PPMSchedulerPage() {
   const [ppmSchedules, setPpmSchedules] = useState<PPMSchedule[]>([]);
   const [repairs, setRepairs] = useState<RepairTicket[]>([]);
   const [techUsers, setTechUsers] = useState<UserProfile[]>([]);
+  const [configuredUnitNames, setConfiguredUnitNames] = useState<string[]>(['UNIT - 1', 'UNIT-2']);
 
   // Toolbar & Filter State
   const currentYear = new Date().getFullYear();
@@ -292,6 +289,7 @@ export default function PPMSchedulerPage() {
   const [isSamplePreview, setIsSamplePreview] = useState(false);
   const [activeTab, setActiveTab] = useState<PpmCategory>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedZone, setSelectedZone] = useState<string>('ALL');
   const [selectedLine, setSelectedLine] = useState<string>('ALL');
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -308,6 +306,7 @@ export default function PPMSchedulerPage() {
   const [bulkTargetMode, setBulkTargetMode] = useState<'FILTERED' | 'CUSTOM'>('FILTERED');
   const [bulkSelectedType, setBulkSelectedType] = useState<string>('ALL');
   const [bulkSelectedCategory, setBulkSelectedCategory] = useState<string>('ALL');
+  const [bulkSelectedZone, setBulkSelectedZone] = useState<string>('ALL');
   const [bulkSelectedLine, setBulkSelectedLine] = useState<string>('ALL');
   const [bulkTaskName, setBulkTaskName] = useState('Monthly Overhaul & Mechanical Lubrication');
   const [bulkFrequency, setBulkFrequency] = useState<PPMFrequency>('Monthly');
@@ -381,10 +380,31 @@ export default function PPMSchedulerPage() {
       }
     }
     loadTechnicians();
+    const rafId = window.requestAnimationFrame(() => {
+      const units = getFactoryUnitsFromSettings()
+        .map((u) => u.code || u.name)
+        .filter(Boolean);
+      if (units.length > 0) setConfiguredUnitNames(units);
+    });
     return () => {
       active = false;
+      window.cancelAnimationFrame(rafId);
     };
   }, []);
+
+  const availableUnits = useMemo(() => {
+    const seen = new Map<string, string>();
+    const addUnit = (raw?: string | null) => {
+      const clean = textValue(raw).trim();
+      if (!clean || hasAllUnitsAccess(clean)) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) seen.set(key, clean);
+    };
+    configuredUnitNames.forEach(addUnit);
+    machines.forEach((m) => addUnit(m.unit));
+    addUnit(selectedUnit);
+    return Array.from(seen.values());
+  }, [configuredUnitNames, machines, selectedUnit]);
 
   const groupedTechnicians = useMemo(() => {
     const groups: Record<string, UserProfile[]> = {};
@@ -440,10 +460,11 @@ export default function PPMSchedulerPage() {
     const timer = window.setInterval(() => {
       const vp = tableViewportRef.current;
       if (!vp || isHoveringTableRef.current) return;
-      if (vp.scrollTop + vp.clientHeight >= vp.scrollHeight - 2) {
-        vp.scrollTop = 0;
+      if (vp.scrollWidth <= vp.clientWidth) return;
+      if (vp.scrollLeft + vp.clientWidth >= vp.scrollWidth - 2) {
+        vp.scrollLeft = 0;
       } else {
-        vp.scrollTop += 1;
+        vp.scrollLeft += 1;
       }
     }, 60);
 
@@ -526,27 +547,76 @@ export default function PPMSchedulerPage() {
   }, [machinesWithPpm]);
 
   // Dropdown Options
-  const availableLines = useMemo(() => {
+  const availableZones = useMemo(() => {
     const set = new Set<string>();
     scopedMachines
       .filter((m) => selectedCategory === 'ALL' || getMachineMainCategory(m) === selectedCategory)
+      .forEach((m) => {
+        const z = textValue(m.zone).trim();
+        if (z) set.add(z);
+      });
+    return Array.from(set).sort();
+  }, [scopedMachines, selectedCategory]);
+
+  const availableLines = useMemo(() => {
+    const set = new Set<string>();
+    scopedMachines
+      .filter((m) => {
+        if (selectedCategory !== 'ALL' && getMachineMainCategory(m) !== selectedCategory) return false;
+        if (selectedZone !== 'ALL' && textValue(m.zone).trim() !== selectedZone) return false;
+        return true;
+      })
       .forEach((m) => {
         const l = textValue(m.currentLine).trim();
         if (l) set.add(l);
       });
     return Array.from(set).sort();
-  }, [scopedMachines, selectedCategory]);
+  }, [scopedMachines, selectedCategory, selectedZone]);
 
   const availableTypes = useMemo(() => {
     const set = new Set<string>();
     scopedMachines
-      .filter((m) => selectedCategory === 'ALL' || getMachineMainCategory(m) === selectedCategory)
+      .filter((m) => {
+        if (selectedCategory !== 'ALL' && getMachineMainCategory(m) !== selectedCategory) return false;
+        if (selectedZone !== 'ALL' && textValue(m.zone).trim() !== selectedZone) return false;
+        return true;
+      })
       .forEach((m) => {
         const t = textValue(m.typeName || m.type).trim();
         if (t) set.add(t);
       });
     return Array.from(set).sort();
-  }, [scopedMachines, selectedCategory]);
+  }, [scopedMachines, selectedCategory, selectedZone]);
+
+  const bulkAvailableLines = useMemo(() => {
+    const set = new Set<string>();
+    scopedMachines
+      .filter((m) => {
+        if (bulkSelectedCategory !== 'ALL' && getMachineMainCategory(m) !== bulkSelectedCategory) return false;
+        if (bulkSelectedZone !== 'ALL' && textValue(m.zone).trim() !== bulkSelectedZone) return false;
+        return true;
+      })
+      .forEach((m) => {
+        const l = textValue(m.currentLine).trim();
+        if (l) set.add(l);
+      });
+    return Array.from(set).sort();
+  }, [scopedMachines, bulkSelectedCategory, bulkSelectedZone]);
+
+  const bulkAvailableTypes = useMemo(() => {
+    const set = new Set<string>();
+    scopedMachines
+      .filter((m) => {
+        if (bulkSelectedCategory !== 'ALL' && getMachineMainCategory(m) !== bulkSelectedCategory) return false;
+        if (bulkSelectedZone !== 'ALL' && textValue(m.zone).trim() !== bulkSelectedZone) return false;
+        return true;
+      })
+      .forEach((m) => {
+        const t = textValue(m.typeName || m.type).trim();
+        if (t) set.add(t);
+      });
+    return Array.from(set).sort();
+  }, [scopedMachines, bulkSelectedCategory, bulkSelectedZone]);
 
   // 6. Multi-Filter Pipeline
   const filteredMachines = useMemo(() => {
@@ -563,6 +633,9 @@ export default function PPMSchedulerPage() {
       if (selectedCategory !== 'ALL' && getMachineMainCategory(machine) !== selectedCategory) {
         return false;
       }
+      if (selectedZone !== 'ALL' && textValue(machine.zone).trim() !== selectedZone) {
+        return false;
+      }
       if (selectedLine !== 'ALL' && textValue(machine.currentLine).trim() !== selectedLine) {
         return false;
       }
@@ -577,6 +650,7 @@ export default function PPMSchedulerPage() {
           machine.model,
           machine.typeName,
           machine.type,
+          machine.zone,
           activePpm?.assignedTo,
           activePpm?.task,
         ]
@@ -587,7 +661,7 @@ export default function PPMSchedulerPage() {
 
       return true;
     });
-  }, [machinesWithPpm, activeTab, selectedCategory, selectedLine, selectedType, searchQuery]);
+  }, [machinesWithPpm, activeTab, selectedCategory, selectedZone, selectedLine, selectedType, searchQuery]);
 
   // 7. 12-Month Matrix Calculation for selectedYear
   const monthlyStatusByMachine = useMemo(() => {
@@ -625,14 +699,10 @@ export default function PPMSchedulerPage() {
         const startYear = dueDate ? dueDate.getFullYear() : selectedYear;
         const startMonth = dueDate ? dueDate.getMonth() : 0;
 
-        const step = sched.frequency === '6-Month' ? 6 : 1;
+        const intervalMonths = sched.frequency === '6-Month' ? 6 : 1;
         for (let m = 0; m < 12; m++) {
-          const isMatch =
-            sched.frequency === 'Weekly'
-              ? selectedYear >= startYear && (selectedYear > startYear || m >= startMonth)
-              : selectedYear === startYear
-              ? m >= startMonth && (m - startMonth) % step === 0
-              : selectedYear > startYear && ((selectedYear - startYear) * 12 + (m - startMonth)) % step === 0;
+          const dueMonth = (selectedYear - startYear) * 12 + (m - startMonth);
+          const isMatch = dueMonth >= 0 && dueMonth % intervalMonths === 0;
 
           if (!isMatch) continue;
 
@@ -721,6 +791,46 @@ export default function PPMSchedulerPage() {
     return matrix;
   }, [scopedMachines, scopedPpm, scopedRepairs, selectedYear, isSamplePreview]);
 
+  const machineLookupMap = useMemo(() => {
+    const map = new Map<string, Machine>();
+    machines.forEach((m) => {
+      map.set(textValue(m.id).trim().toUpperCase(), m);
+    });
+    return map;
+  }, [machines]);
+
+  const myAssignedPpms = useMemo(() => {
+    return scopedPpm
+      .filter(
+        (p) =>
+          p.status !== 'COMPLETED' &&
+          matchesAssignee(p.assignedTo, user?.name, user?.username)
+      )
+      .sort((a, b) => (a.nextDue || '').localeCompare(b.nextDue || ''));
+  }, [scopedPpm, user?.name, user?.username]);
+
+  const activeChecklistPpm = useMemo(() => {
+    if (!checklistMachine) return null;
+    const entry = machinesWithPpm.find(
+      (item) =>
+        textValue(item.machine.id).trim().toUpperCase() ===
+        textValue(checklistMachine.id).trim().toUpperCase()
+    );
+    return entry?.activePpm || null;
+  }, [checklistMachine, machinesWithPpm]);
+
+  const handleStartAssignedPpm = async (ppm: PPMSchedule) => {
+    try {
+      await startPPMTask(ppm.id, user?.name || 'Technician');
+      showToast(`Started PPM checklist for ${ppm.machineId}`, 'success');
+      router.push(
+        `/${companySlug}/scan/${encodeURIComponent(ppm.machineId)}?tab=ppm&ppmId=${encodeURIComponent(ppm.id)}`
+      );
+    } catch {
+      showToast('Failed to start PPM checklist', 'error');
+    }
+  };
+
   // 8. Bulk Target Machines Calculation
   const bulkTargetMachines = useMemo(() => {
     return scopedMachines.filter((m) => {
@@ -730,12 +840,15 @@ export default function PPMSchedulerPage() {
       if (bulkSelectedCategory !== 'ALL' && getMachineMainCategory(m) !== bulkSelectedCategory) {
         return false;
       }
+      if (bulkSelectedZone !== 'ALL' && textValue(m.zone).trim() !== bulkSelectedZone) {
+        return false;
+      }
       if (bulkSelectedLine !== 'ALL' && textValue(m.currentLine).trim() !== bulkSelectedLine) {
         return false;
       }
       return true;
     });
-  }, [scopedMachines, bulkSelectedType, bulkSelectedCategory, bulkSelectedLine]);
+  }, [scopedMachines, bulkSelectedType, bulkSelectedCategory, bulkSelectedZone, bulkSelectedLine]);
 
   const modalTargetMachines = useMemo(() => {
     if (bulkTargetMode === 'CUSTOM') {
@@ -929,6 +1042,26 @@ export default function PPMSchedulerPage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          {/* Unit Selector */}
+          <select
+            value={hasAllUnitsAccess(selectedUnit) ? 'All Units' : selectedUnit}
+            disabled={!canSwitchUnits}
+            onChange={(e) => {
+              setSelectedUnit(e.target.value);
+              setSelectedZone('ALL');
+              setSelectedLine('ALL');
+            }}
+            aria-label="Select Factory Unit"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:opacity-60 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <option value="All Units">All Units</option>
+            {availableUnits.map((unitName) => (
+              <option key={unitName} value={unitName}>
+                {unitName}
+              </option>
+            ))}
+          </select>
+
           {/* Year Selector */}
           <select
             value={selectedYear}
@@ -936,7 +1069,7 @@ export default function PPMSchedulerPage() {
             aria-label="Select Matrix Year"
             className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold font-mono text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
           >
-            {[currentYear - 1, currentYear, currentYear + 1].map((yr) => (
+            {[selectedYear - 2, selectedYear - 1, selectedYear, selectedYear + 1, selectedYear + 2].map((yr) => (
               <option key={yr} value={yr}>
                 {yr}
               </option>
@@ -953,7 +1086,7 @@ export default function PPMSchedulerPage() {
                 : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
             }`}
           >
-            {isSamplePreview ? 'Sample Preview: ON' : 'Sample Preview'}
+            {isSamplePreview ? 'Hide sample PPM' : 'Show sample PPM'}
           </button>
 
           {/* Bulk Action Controls */}
@@ -1000,12 +1133,93 @@ export default function PPMSchedulerPage() {
                 className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Bulk Schedule</span>
+                <span>Bulk Schedule PPM</span>
               </button>
             </>
           )}
         </div>
       </div>
+
+      {/* Assigned Tasks Section (Logged-in User) */}
+      {myAssignedPpms.length > 0 && (
+        <div className="bg-white rounded-2xl border border-indigo-200/80 p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-600 flex items-center justify-center shrink-0">
+                <Wrench className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <span>Assigned PPM Tasks</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono">
+                    {myAssignedPpms.length}
+                  </span>
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Tasks assigned to you — start the QR checklist or sign off directly
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {myAssignedPpms.map((ppm) => {
+              const machineInfo = machineLookupMap.get(textValue(ppm.machineId).trim().toUpperCase());
+              const isStarted = ppm.status === 'IN_PROGRESS' || Boolean(ppm.startedAt);
+              return (
+                <div
+                  key={ppm.id}
+                  className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 hover:bg-white transition flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold font-mono text-slate-900">
+                        {ppm.machineId}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          isStarted
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                        }`}
+                      >
+                        {isStarted ? 'In Progress' : ppm.frequency}
+                      </span>
+                    </div>
+                    <p className="text-xs font-semibold text-slate-800 line-clamp-2">{ppm.task}</p>
+                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>{machineInfo?.currentLine || 'Floor'}</span>
+                      <span>·</span>
+                      <span className="font-mono">Due {ppm.nextDue}</span>
+                      <span>·</span>
+                      <span>By {ppm.assignedBy || 'Operations'}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleStartAssignedPpm(ppm)}
+                      className="flex-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>{isStarted ? 'Open Checklist' : 'Start'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openCompleteModal(ppm)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>Complete &amp; Sign Off</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -1071,6 +1285,7 @@ export default function PPMSchedulerPage() {
             value={selectedCategory}
             onChange={(e) => {
               setSelectedCategory(e.target.value);
+              setSelectedZone('ALL');
               setSelectedType('ALL');
               setSelectedLine('ALL');
             }}
@@ -1086,20 +1301,6 @@ export default function PPMSchedulerPage() {
           </select>
 
           <select
-            value={selectedLine}
-            onChange={(e) => setSelectedLine(e.target.value)}
-            aria-label="Filter by Line"
-            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
-          >
-            <option value="ALL">All Lines</option>
-            {availableLines.map((l) => (
-              <option key={l} value={l}>
-                {l}
-              </option>
-            ))}
-          </select>
-
-          <select
             value={selectedType}
             onChange={(e) => setSelectedType(e.target.value)}
             aria-label="Filter by Machine Type"
@@ -1109,6 +1310,37 @@ export default function PPMSchedulerPage() {
             {availableTypes.map((t) => (
               <option key={t} value={t}>
                 {t}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedZone}
+            onChange={(e) => {
+              setSelectedZone(e.target.value);
+              setSelectedLine('ALL');
+            }}
+            aria-label="Filter by Zone"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+          >
+            <option value="ALL">All Zones</option>
+            {availableZones.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedLine}
+            onChange={(e) => setSelectedLine(e.target.value)}
+            aria-label="Filter by Line"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+          >
+            <option value="ALL">All Lines</option>
+            {availableLines.map((l) => (
+              <option key={l} value={l}>
+                {l}
               </option>
             ))}
           </select>
@@ -1189,7 +1421,7 @@ export default function PPMSchedulerPage() {
                           className="w-4 h-4 accent-emerald-600 rounded cursor-pointer"
                         />
                       )}
-                      <span>Machine / Line</span>
+                      <span>Asset / Type</span>
                     </div>
                   </th>
                   {MONTH_LABELS.map((m) => (
@@ -1466,23 +1698,13 @@ export default function PPMSchedulerPage() {
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
                     Target Scope ({modalTargetMachines.length} matching machines)
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <select
-                      value={bulkSelectedType}
-                      onChange={(e) => setBulkSelectedType(e.target.value)}
-                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
-                    >
-                      <option value="ALL">All Types</option>
-                      {availableTypes.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <select
                       value={bulkSelectedCategory}
                       onChange={(e) => {
                         setBulkSelectedCategory(e.target.value);
+                        setBulkSelectedZone('ALL');
+                        setBulkSelectedType('ALL');
                         setBulkSelectedLine('ALL');
                       }}
                       className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
@@ -1495,12 +1717,39 @@ export default function PPMSchedulerPage() {
                       ))}
                     </select>
                     <select
+                      value={bulkSelectedType}
+                      onChange={(e) => setBulkSelectedType(e.target.value)}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
+                    >
+                      <option value="ALL">All Types</option>
+                      {bulkAvailableTypes.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={bulkSelectedZone}
+                      onChange={(e) => {
+                        setBulkSelectedZone(e.target.value);
+                        setBulkSelectedLine('ALL');
+                      }}
+                      className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
+                    >
+                      <option value="ALL">All Zones</option>
+                      {availableZones.map((z) => (
+                        <option key={z} value={z}>
+                          {z}
+                        </option>
+                      ))}
+                    </select>
+                    <select
                       value={bulkSelectedLine}
                       onChange={(e) => setBulkSelectedLine(e.target.value)}
                       className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
                     >
                       <option value="ALL">All Lines</option>
-                      {availableLines.map((l) => (
+                      {bulkAvailableLines.map((l) => (
                         <option key={l} value={l}>
                           {l}
                         </option>
@@ -1680,8 +1929,76 @@ export default function PPMSchedulerPage() {
                       </tr>
                     );
                   })}
+                  {(() => {
+                    const rowMonths = monthlyStatusByMachine.get(checklistMachine.id) || [];
+                    const firstHalf = rowMonths.slice(0, 6);
+                    const secondHalf = rowMonths.slice(6, 12);
+                    return (
+                      <tr className="bg-amber-50/40 hover:bg-amber-50/70">
+                        <td className="py-2.5 px-3 text-center font-mono font-bold text-amber-700">
+                          10
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-slate-900">
+                          <span>{SIX_MONTH_PPM_EXTRA_ACTIVITY}</span>
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                            6-Month
+                          </span>
+                        </td>
+                        <td colSpan={6} className="py-2 px-2 text-center border-x border-slate-100">
+                          {renderSixMonthAggregateCell(firstHalf)}
+                        </td>
+                        <td colSpan={6} className="py-2 px-2 text-center">
+                          {renderSixMonthAggregateCell(secondHalf)}
+                        </td>
+                      </tr>
+                    );
+                  })()}
                 </tbody>
               </table>
+            </div>
+
+            <div className="sticky bottom-0 z-10 bg-white border-t border-slate-200 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-slate-500">
+                {activeChecklistPpm ? (
+                  <span>
+                    Active Schedule: <strong className="text-slate-800">{activeChecklistPpm.frequency}</strong> · Next Due{' '}
+                    <span className="font-mono font-semibold text-slate-700">{activeChecklistPpm.nextDue}</span>
+                  </span>
+                ) : (
+                  <span>No active PPM schedule configured yet for this asset.</span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {activeChecklistPpm && activeChecklistPpm.status !== 'COMPLETED' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetPpm = activeChecklistPpm;
+                      setChecklistMachine(null);
+                      openCompleteModal(targetPpm);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Complete &amp; Sign Off</span>
+                  </button>
+                )}
+                {canBulkSchedule && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetMachine = checklistMachine;
+                      const existingPpm = activeChecklistPpm;
+                      setChecklistMachine(null);
+                      openSingleScheduleModal(targetMachine, existingPpm);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Change PPM Schedule</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

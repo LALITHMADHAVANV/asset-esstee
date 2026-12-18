@@ -18,6 +18,7 @@ import {
   AlertTriangle,
   Clock,
   ArrowRight,
+  Play,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -34,6 +35,7 @@ import {
   subscribePPMSchedules,
   subscribeNotifications,
   acknowledgeAppNotification,
+  startPPMTask,
 } from '@/lib/services/cmmsService';
 import type { AppNotification, Machine, PPMSchedule, RepairTicket } from '@/types/cmms';
 import { textValue } from '@/lib/textValue';
@@ -168,6 +170,35 @@ export function WorkspaceHeader() {
     return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleGearTrackBack = (event: Event) => {
+      if (isCameraModalOpen) {
+        event.preventDefault();
+        setIsCameraModalOpen(false);
+        return;
+      }
+      if (isScanModalOpen) {
+        event.preventDefault();
+        setIsScanModalOpen(false);
+        return;
+      }
+      if (isBellOpen) {
+        event.preventDefault();
+        setIsBellOpen(false);
+        return;
+      }
+      if (isSearchOpen) {
+        event.preventDefault();
+        setIsSearchOpen(false);
+      }
+    };
+    window.addEventListener('geartrack-back', handleGearTrackBack);
+    return () => {
+      window.removeEventListener('geartrack-back', handleGearTrackBack);
+    };
+  }, [isCameraModalOpen, isScanModalOpen, isBellOpen, isSearchOpen]);
+
   // Accessible routes filtered by role & search query
   const searchResults = useMemo(() => {
     const accessible = WORKSPACE_ROUTES.filter((r) => canAccessRoute(currentRole, r.href));
@@ -200,19 +231,28 @@ export function WorkspaceHeader() {
   const notificationItems = useMemo(() => {
     const activeUnit = canSwitchUnits ? selectedUnit : user?.unit || selectedUnit;
     const isAll = !activeUnit || activeUnit === 'All Units' || activeUnit === 'ALL';
+    const userFull = textValue(user?.name).trim().toLowerCase();
+    const userHandle = textValue(user?.username).trim().toLowerCase();
+    const userFirst = userFull ? userFull.split(' ')[0] : '';
+
     const items: Array<{
       id: string;
-      kind: 'APP' | 'REMINDER' | 'BREAKDOWN';
+      kind: 'APP' | 'REMINDER' | 'BREAKDOWN' | 'PPM';
       title: string;
       subtitle: string;
       time: string;
       unread: boolean;
       rawAppId?: string;
+      ppm?: PPMSchedule;
+      machineId?: string;
+      isStarted?: boolean;
+      url?: string;
     }> = [];
 
     appNotifs.forEach((n) => {
       if (!isAll && n.targetUnit && !matchesUnit(n.targetUnit, activeUnit)) return;
       const unread = !n.acknowledged && !readAlertIds.has(`app-${n.id}`);
+      const metaUrl = (n as AppNotification & { meta?: { url?: string } }).meta?.url;
       items.push({
         id: `app-${n.id}`,
         kind: 'APP',
@@ -221,6 +261,7 @@ export function WorkspaceHeader() {
         time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
         unread,
         rawAppId: n.id,
+        url: metaUrl,
       });
     });
 
@@ -230,18 +271,53 @@ export function WorkspaceHeader() {
       if (p.status === 'COMPLETED') return;
       const m = machines.find((x) => x.id === p.machineId);
       if (!isAll && !matchesUnit(p.unit || m?.unit, activeUnit)) return;
+
+      const assignedLower = textValue(p.assignedTo).trim().toLowerCase();
+      const isAssignedToMe =
+        Boolean(assignedLower) &&
+        ((userFull && (assignedLower === userFull || assignedLower === userFirst)) ||
+          (userHandle && assignedLower === userHandle));
+      const isElec =
+        textValue(p.task).toLowerCase().includes('elec') ||
+        textValue(p.task).toLowerCase().includes('motor');
+
+      if (currentRole === 'MECHANIC' && assignedLower && !isAssignedToMe) return;
+      if (currentRole === 'MECHANIC' && !assignedLower && isElec) return;
+      if (currentRole === 'ELECTRICIAN' && assignedLower && !isAssignedToMe) return;
+      if (currentRole === 'ELECTRICIAN' && !assignedLower && !isElec) return;
+
       const due = new Date(p.nextDue);
       due.setHours(0, 0, 0, 0);
-      const diffDays = Math.round((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      if (p.status === 'OVERDUE' || p.status === 'DUE_SOON' || diffDays <= 7) {
+      const diffDays = Number.isNaN(due.getTime())
+        ? 999
+        : Math.round((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+      const isStarted = p.status === 'IN_PROGRESS' || Boolean(p.startedAt);
+      const isOverdue = p.status === 'OVERDUE' || diffDays < 0;
+      const isDueToday = diffDays === 0;
+      const isDueSoon = p.status === 'DUE_SOON' || (diffDays > 0 && diffDays <= 7);
+
+      if (isOverdue || isDueToday || isDueSoon || isStarted || isAssignedToMe || Boolean(assignedLower)) {
         const id = `ppm-${p.id}`;
+        const label = isStarted
+          ? 'PPM In Progress'
+          : isOverdue
+          ? 'PPM Overdue'
+          : isDueToday
+          ? 'PPM Due Today'
+          : isDueSoon
+          ? 'PPM Due Soon'
+          : 'PPM Assigned';
         items.push({
           id,
-          kind: 'REMINDER',
-          title: `PPM ${diffDays < 0 ? 'Overdue' : 'Reminder'}: ${p.machineId}`,
-          subtitle: `${p.task} • Due ${p.nextDue}`,
+          kind: 'PPM',
+          title: `${label}: ${p.machineId}`,
+          subtitle: `${p.task}${p.assignedTo ? ` • ${p.assignedTo}` : ''} • Due ${p.nextDue}`,
           time: p.nextDue,
           unread: !readAlertIds.has(id),
+          ppm: p,
+          machineId: p.machineId,
+          isStarted,
+          url: `/${companySlug}/scan/${encodeURIComponent(p.machineId)}?tab=ppm&ppmId=${encodeURIComponent(p.id)}`,
         });
       }
     });
@@ -262,7 +338,20 @@ export function WorkspaceHeader() {
     });
 
     return items;
-  }, [appNotifs, ppmSchedules, repairs, machines, selectedUnit, canSwitchUnits, user?.unit, readAlertIds]);
+  }, [
+    appNotifs,
+    ppmSchedules,
+    repairs,
+    machines,
+    selectedUnit,
+    canSwitchUnits,
+    user?.unit,
+    user?.name,
+    user?.username,
+    currentRole,
+    companySlug,
+    readAlertIds,
+  ]);
 
   const unreadCount = useMemo(
     () => notificationItems.filter((i) => i.unread).length,
@@ -453,7 +542,10 @@ export function WorkspaceHeader() {
             </button>
 
             {isBellOpen && (
-              <div className="workspace-notification-panel absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
+              <div
+                id="workspace-notification-panel"
+                className="workspace-notification-panel absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden"
+              >
                 <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50">
                   <div>
                     <div className="text-xs font-extrabold text-slate-900">Notifications &amp; Reminders</div>
@@ -494,6 +586,39 @@ export function WorkspaceHeader() {
                           <span className="font-mono text-[10px] text-slate-400 shrink-0">{item.time}</span>
                         </div>
                         <p className="text-[11px] text-slate-500 line-clamp-2">{item.subtitle}</p>
+                        {item.ppm ? (
+                          <div className="pt-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await startPPMTask(item.ppm!.id, user?.name || 'Technician');
+                                setIsBellOpen(false);
+                                router.push(
+                                  item.url ||
+                                    `/${companySlug}/scan/${encodeURIComponent(item.ppm!.machineId)}?tab=ppm&ppmId=${encodeURIComponent(item.ppm!.id)}`
+                                );
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Play className="w-3 h-3" />
+                              <span>{item.isStarted ? 'Open Checklist' : 'Start'}</span>
+                            </button>
+                          </div>
+                        ) : item.url ? (
+                          <div className="pt-1 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsBellOpen(false);
+                                router.push(item.url!);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <span>Open Checklist</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     ))
                   )}
