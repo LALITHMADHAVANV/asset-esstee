@@ -772,58 +772,6 @@ export function StoreDashboard({
 
   return (
     <div className="space-y-6 pb-16 max-w-7xl mx-auto">
-      {/* ─── 1. SIMPLIFIED STORE REGISTER HEADER ───────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs">
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
-            <Boxes className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-                Stores &amp; Tool Crib Daily Ledger
-              </h1>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Official Register
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Logged in: <strong>{user?.name || 'Store In-Charge'}</strong> • Real-time mechanic parts issue chits &amp; inventory balance reports
-            </p>
-          </div>
-        </div>
-
-        {/* TOP QUICK ACTION BUTTONS */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            onClick={() => setIsIssueModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs cursor-pointer"
-            title="Fast issue spare parts to a factory mechanic with chit generation"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Issue Part to Mechanic</span>
-          </button>
-
-          <button
-            onClick={() => setIsNewIndentModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs cursor-pointer"
-            title="Add a monthly spare parts indent quota"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Indent</span>
-          </button>
-
-          <button
-            onClick={onRefresh}
-            disabled={isLoading}
-            title="Refresh All Store Data"
-            className="p-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
-
       {/* ─── 2. PLAIN-ENGLISH KPI STRIP ───────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
         <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs">

@@ -42,7 +42,6 @@ import {
   Package,
   Play,
   Pause,
-  FileCheck2,
 } from 'lucide-react';
 import {
   Machine,
@@ -573,94 +572,6 @@ export function SeniorMechanicDashboard({
 
   return (
     <div className="space-y-6 pb-12 animate-fade-in">
-      {/* ─── 1. CLEAN COMPACT SUPERVISOR HEADER ──────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-            <Wrench className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                {isElectrician ? 'Senior Electrical Supervisor' : 'Senior Mechanic Floor Operations'}
-              </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800">
-                <Radio className="w-2.5 h-2.5 animate-pulse text-indigo-600" />
-                Floor Supervisor
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                Shift A
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              Real-time floor dispatch, mechanic workload monitoring, breakdown intervention, and PPM execution oversight.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            onClick={() => setIsNewTicketModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition shadow-xs cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Log Breakdown</span>
-          </button>
-
-          <button
-            onClick={() => {
-              const unassigned = repairs.find((r) => !r.attendedBy && r.status !== 'COMPLETED');
-              if (unassigned) {
-                setSelectedTicketForAssign(unassigned);
-                setIsAssignModalOpen(true);
-              } else {
-                const queueEl = document.getElementById('floor-tickets-queue');
-                if (queueEl) queueEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs cursor-pointer"
-            title="Open Assign / Move Task Desk"
-          >
-            <Zap className="w-3.5 h-3.5" />
-            <span>⚡ Assign Task</span>
-          </button>
-
-
-          <button
-            onClick={() => router.push(`/${companySlug}/dashboard/calendar`)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-          >
-            <CalendarCheck className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Calendar</span>
-          </button>
-
-          <button
-            onClick={() => router.push(`/${companySlug}/dashboard/inventory`)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-          >
-            <Boxes className="w-3.5 h-3.5 text-amber-600" />
-            <span>Group Indent</span>
-          </button>
-
-          <button
-            onClick={() => router.push(`/${companySlug}/dashboard/quotation-approvals`)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 transition cursor-pointer"
-          >
-            <FileCheck2 className="w-3.5 h-3.5 text-amber-600" />
-            <span>Quotation Request</span>
-          </button>
-
-          <button
-            onClick={onRefresh}
-            disabled={isLoading}
-            title="Refresh Floor Data"
-            className="p-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
-
       {/* ─── 2. SUPERVISOR KPI METRIC CARDS ────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         {/* Open Work Orders */}

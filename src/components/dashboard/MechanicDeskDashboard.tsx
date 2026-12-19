@@ -657,64 +657,6 @@ export function MechanicDeskDashboard({
 
   return (
     <div className="space-y-6 pb-12 animate-fade-in">
-      {/* ─── 1. CLEAN COMPACT HEADER ─────────────────────────────────── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
-            <Wrench className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                Welcome, {userName}
-              </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                Shift A
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              {mechanicProfile.role} • {mechanicProfile.assignedLines} • Toolkit:{' '}
-              <span className="font-mono text-indigo-600 font-bold">{mechanicProfile.toolbox.kitCode}</span>
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            onClick={() => router.push('/dashboard/calendar')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition shadow-xs cursor-pointer"
-          >
-            <CalendarCheck className="w-3.5 h-3.5" />
-            <span>My Calendar</span>
-          </button>
-
-          <button
-            onClick={() => router.push('/dashboard/inventory')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-          >
-            <Boxes className="w-3.5 h-3.5 text-amber-600" />
-            <span>Indent Parts</span>
-          </button>
-
-          <button
-            onClick={() => router.push('/dashboard/machines')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-          >
-            <QrCode className="w-3.5 h-3.5 text-indigo-600" />
-            <span>Assets & QR</span>
-          </button>
-
-          <button
-            onClick={onRefresh}
-            disabled={isLoading}
-            title="Refresh Workbench"
-            className="p-2 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
-
       {/* ─── 2. METRIC CARDS ───────────────────────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div
