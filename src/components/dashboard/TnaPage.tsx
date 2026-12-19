@@ -23,6 +23,73 @@ import { exportToExcel, exportToPdfReport, ExportColumn } from '@/lib/utils/expo
 
 export type TnaPeriod = 'TODAY' | 'WEEK' | 'MONTH' | 'CUSTOM';
 export type TnaStatusFilter = 'ALL' | 'PENDING' | 'COMPLETED';
+export type TnaMainCategory = 'MACHINE' | 'VEHICLE' | 'FURNITURE' | 'APPLIANCES' | 'UTILITY';
+export type TnaCategoryFilter = 'ALL' | TnaMainCategory;
+
+export const TNA_CATEGORY_OPTIONS: Array<{ id: TnaCategoryFilter; label: string }> = [
+  { id: 'ALL', label: 'All Categories' },
+  { id: 'MACHINE', label: 'Sewing Machine' },
+  { id: 'VEHICLE', label: 'Vehicle' },
+  { id: 'FURNITURE', label: 'Furniture' },
+  { id: 'APPLIANCES', label: 'Appliances' },
+  { id: 'UTILITY', label: 'Plant Utilities' },
+];
+
+const CATEGORY_LABEL_MAP: Record<TnaMainCategory, string> = {
+  MACHINE: 'Sewing Machine',
+  VEHICLE: 'Vehicle',
+  FURNITURE: 'Furniture',
+  APPLIANCES: 'Appliances',
+  UTILITY: 'Plant Utilities',
+};
+
+export function resolveTnaAssetCategory(
+  machine?: Machine,
+  rawCategory?: string | null,
+  rawType?: string | null,
+  rawId?: string | null
+): TnaMainCategory {
+  const cat = textValue(machine?.category || rawCategory).trim().toUpperCase();
+  const type = textValue(machine?.typeName || machine?.type || rawType).trim().toUpperCase();
+  const id = textValue(machine?.id || rawId).trim().toUpperCase();
+
+  if (cat === 'VEHICLE' || type.startsWith('VEHICLE') || id.startsWith('VHC')) {
+    return 'VEHICLE';
+  }
+  if (
+    cat === 'FURNITURE' ||
+    cat === 'TABLE' ||
+    cat === 'CHAIR' ||
+    type.startsWith('TABLE') ||
+    type.startsWith('CHAIR') ||
+    id.startsWith('TBL') ||
+    id.startsWith('CHR')
+  ) {
+    return 'FURNITURE';
+  }
+  if (
+    cat === 'APPLIANCES' ||
+    cat === 'APPLIANCE' ||
+    type.startsWith('APPLIANCE') ||
+    id.startsWith('APL')
+  ) {
+    return 'APPLIANCES';
+  }
+  if (
+    cat === 'UTILITY' ||
+    cat === 'LIGHT' ||
+    cat === 'FAN' ||
+    type.startsWith('LIGHT') ||
+    type.startsWith('FAN') ||
+    type.startsWith('UTILITY') ||
+    id.startsWith('LGT') ||
+    id.startsWith('FAN') ||
+    id.startsWith('UTL')
+  ) {
+    return 'UTILITY';
+  }
+  return 'MACHINE';
+}
 
 export interface TnaRow {
   id: string;
@@ -33,6 +100,8 @@ export interface TnaRow {
   sortMs: number;
   machineId: string;
   machineName: string;
+  assetCategory: TnaMainCategory;
+  assetCategoryLabel: string;
   location: string;
   details: string;
   status: string;
@@ -168,6 +237,12 @@ export function tnaRows(
     }
 
     const filterDateKey = toIstDateKey(r.reportedAt) || String(r.reportedAt || '').slice(0, 10);
+    const assetCategory = resolveTnaAssetCategory(
+      machine,
+      r.assetCategory,
+      r.machineType,
+      r.machineId
+    );
 
     return {
       id: r.id,
@@ -178,6 +253,8 @@ export function tnaRows(
       sortMs: toMs(r.reportedAt),
       machineId: r.machineId,
       machineName,
+      assetCategory,
+      assetCategoryLabel: CATEGORY_LABEL_MAP[assetCategory],
       location,
       details: textValue(r.faultDetails || r.faultCategory).trim() || 'Breakdown repair ticket',
       status: r.status || 'PENDING',
@@ -218,6 +295,7 @@ export function tnaRows(
 
     const dateAnchor = s.startedAt || s.nextDue || s.lastServiced;
     const filterDateKey = toIstDateKey(dateAnchor) || String(dateAnchor || '').slice(0, 10);
+    const assetCategory = resolveTnaAssetCategory(machine, undefined, undefined, s.machineId);
 
     return {
       id: s.id,
@@ -228,6 +306,8 @@ export function tnaRows(
       sortMs: toMs(s.completedAt || reportedAt),
       machineId: s.machineId,
       machineName,
+      assetCategory,
+      assetCategoryLabel: CATEGORY_LABEL_MAP[assetCategory],
       location,
       details: textValue(s.task).trim() || `${s.frequency} Preventive Maintenance`,
       status: s.status || 'PENDING',
@@ -253,6 +333,7 @@ export async function downloadTna(
     { header: 'Reported / Started', key: 'reported', width: 22 },
     { header: 'Ticket #', key: 'id', width: 14 },
     { header: 'Type', key: 'type', width: 12 },
+    { header: 'Category', key: 'category', width: 16 },
     { header: 'Machine ID', key: 'machineId', width: 14 },
     { header: 'Machine & Location', key: 'machineLocation', width: 28 },
     { header: 'Issue / Task Details', key: 'details', width: 32 },
@@ -267,6 +348,7 @@ export async function downloadTna(
     reported: `${formatIstDateTime(row.reportedAt)}${row.startedAt ? ` (Started: ${formatIstDateTime(row.startedAt)})` : ''}`,
     id: row.id,
     type: row.type === 'PPM' ? 'PPM' : 'Breakdown',
+    category: row.assetCategoryLabel,
     machineId: row.machineId,
     machineLocation: `${row.machineName} (${row.location})`,
     details: row.details,
@@ -306,6 +388,7 @@ export function TnaPage() {
     () => toIstDateKey(new Date()) || new Date().toISOString().slice(0, 10)
   );
   const [statusFilter, setStatusFilter] = useState<TnaStatusFilter>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<TnaCategoryFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Export dialog state
@@ -366,12 +449,14 @@ export function TnaPage() {
       }
       if (statusFilter === 'COMPLETED' && !row.completed) return false;
       if (statusFilter === 'PENDING' && row.completed) return false;
+      if (categoryFilter !== 'ALL' && row.assetCategory !== categoryFilter) return false;
 
       if (q) {
         const haystack = [
           row.id,
           row.machineId,
           row.machineName,
+          row.assetCategoryLabel,
           row.details,
           row.technician,
           row.location,
@@ -383,7 +468,7 @@ export function TnaPage() {
 
       return true;
     });
-  }, [normalizedRows, selectedUnit, range, invalidRange, statusFilter, searchQuery]);
+  }, [normalizedRows, selectedUnit, range, invalidRange, statusFilter, categoryFilter, searchQuery]);
 
   const openExportDialog = () => {
     setExportError(null);
@@ -468,6 +553,20 @@ export function TnaPage() {
             <option value="ALL">All Actions</option>
             <option value="PENDING">Pending</option>
             <option value="COMPLETED">Completed</option>
+          </select>
+
+          {/* Asset Category Select */}
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value as TnaCategoryFilter)}
+            aria-label="Asset category"
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer shrink-0"
+          >
+            {TNA_CATEGORY_OPTIONS.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.label}
+              </option>
+            ))}
           </select>
 
           {/* Search Input */}
@@ -570,7 +669,12 @@ export function TnaPage() {
                     </td>
 
                     <td className="py-3 px-3.5">
-                      <div className="font-mono font-bold text-slate-900">{row.machineId}</div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-bold text-slate-900">{row.machineId}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9px] font-bold uppercase border border-slate-200">
+                          {row.assetCategoryLabel}
+                        </span>
+                      </div>
                       <div className="text-[11px] text-slate-600 truncate max-w-[200px]">
                         {row.machineName}
                       </div>
