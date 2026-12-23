@@ -2,9 +2,16 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Phone, PhoneOff, Volume2, AlertTriangle, MapPin, Wrench } from 'lucide-react';
+import { Phone, PhoneOff, Volume2, AlertTriangle, MapPin, Wrench, ShieldAlert, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import type { PendingCallPayload } from '@/lib/services/mechanicCallService';
+
+interface NativeCallStatus {
+  running?: boolean;
+  canDrawOverlays?: boolean;
+  canUseFullScreenIntent?: boolean;
+  ignoringBatteryOptimizations?: boolean;
+}
 
 interface MechanicCallCapacitorPlugin {
   startMonitoring?: (options: {
@@ -14,9 +21,13 @@ interface MechanicCallCapacitorPlugin {
     userUid: string;
     userName: string;
     userRole: string;
-  }) => Promise<{ running?: boolean }>;
+  }) => Promise<NativeCallStatus>;
   stopMonitoring?: () => Promise<void>;
   dismissActiveCall?: (options: { ticketId: string }) => Promise<void>;
+  getStatus?: () => Promise<NativeCallStatus>;
+  openOverlaySettings?: () => Promise<void>;
+  openFullScreenIntentSettings?: () => Promise<void>;
+  requestIgnoreBatteryOptimizations?: () => Promise<void>;
 }
 
 function getNativeMechanicCallPlugin(): MechanicCallCapacitorPlugin | null {
@@ -47,6 +58,8 @@ export function MechanicCallListener() {
   const [activeCall, setActiveCall] = useState<PendingCallPayload | null>(null);
   const [phase, setPhase] = useState<'IDLE' | 'RINGING' | 'SPEAKING'>('IDLE');
   const [elapsedSec, setElapsedSec] = useState(0);
+  const [nativeStatus, setNativeStatus] = useState<NativeCallStatus | null>(null);
+  const [dismissedSetupBanner, setDismissedSetupBanner] = useState(false);
 
   const activeCallRef = useRef<PendingCallPayload | null>(null);
   const phaseRef = useRef<'IDLE' | 'RINGING' | 'SPEAKING'>('IDLE');
@@ -343,7 +356,7 @@ export function MechanicCallListener() {
         const data = await res.json();
         if (!data?.authenticated || !data?.token || cancelled) return;
 
-        await plugin.startMonitoring?.({
+        const status = await plugin.startMonitoring?.({
           apiBaseUrl: window.location.origin,
           authToken: data.token,
           companySlug: data.companySlug || user.companySlug || 'esstee',
@@ -351,13 +364,32 @@ export function MechanicCallListener() {
           userName: data.user?.name || user.name,
           userRole: data.user?.role || user.role,
         });
+        if (!cancelled && status) {
+          setNativeStatus(status);
+        }
       } catch {
         // Non-blocking native bridge init
       }
     })();
 
+    const refreshNativeStatus = () => {
+      plugin.getStatus?.().then((st) => {
+        if (!cancelled && st) setNativeStatus(st);
+      }).catch(() => {});
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshNativeStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', refreshNativeStatus);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', refreshNativeStatus);
     };
   }, [user]);
 
@@ -455,7 +487,62 @@ export function MechanicCallListener() {
     };
   }, [stopRingAudio, stopSpeech]);
 
-  if (!activeCall || phase === 'IDLE') return null;
+  const needsOverlayPermission = Boolean(
+    user &&
+      nativeStatus &&
+      !dismissedSetupBanner &&
+      (nativeStatus.canDrawOverlays === false || nativeStatus.canUseFullScreenIntent === false)
+  );
+
+  if (!activeCall || phase === 'IDLE') {
+    if (!needsOverlayPermission) return null;
+    const plugin = getNativeMechanicCallPlugin();
+    return (
+      <div className="fixed bottom-4 left-3 right-3 z-[9000] max-w-md mx-auto bg-slate-900 text-white rounded-2xl border border-amber-400/50 shadow-2xl p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                Enable Instant Direct Calls
+              </p>
+              <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
+                Allow GEAR TRACK to pop up breakdown calls directly on screen without swiping notifications.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Dismiss call permission reminder"
+            onClick={() => setDismissedSetupBanner(true)}
+            className="text-slate-400 hover:text-white p-1"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {nativeStatus?.canDrawOverlays === false && (
+            <button
+              type="button"
+              onClick={() => plugin?.openOverlaySettings?.()}
+              className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+            >
+              Allow Display Over Apps
+            </button>
+          )}
+          {nativeStatus?.canUseFullScreenIntent === false && (
+            <button
+              type="button"
+              onClick={() => plugin?.openFullScreenIntentSettings?.()}
+              className="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold cursor-pointer"
+            >
+              Allow Full-Screen Calls
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
