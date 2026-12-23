@@ -2253,7 +2253,6 @@ function SettingsContent() {
                               </div>
                               <div>
                                 <span className="font-bold text-slate-900 block">{u.name}</span>
-                                <span className="text-[11px] text-slate-400">{u.email}</span>
                                 <span className="text-[11px] text-slate-500">Username: {u.username || 'Not assigned'}</span>
                               </div>
                             </div>
@@ -2506,8 +2505,8 @@ function SettingsContent() {
                   type="button"
                   onClick={() => setTestTargetChannel('UNIT1')}
                   className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${testTargetChannel === 'UNIT1'
-                      ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-500/20 shadow-2xs'
-                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                    ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-500/20 shadow-2xs'
+                    : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
                     }`}
                 >
                   <div className="flex items-center justify-between mb-1">
@@ -2521,8 +2520,8 @@ function SettingsContent() {
                   type="button"
                   onClick={() => setTestTargetChannel('UNIT2')}
                   className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${testTargetChannel === 'UNIT2'
-                      ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-500/20 shadow-2xs'
-                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                    ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-500/20 shadow-2xs'
+                    : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
                     }`}
                 >
                   <div className="flex items-center justify-between mb-1">
@@ -2536,8 +2535,8 @@ function SettingsContent() {
                   type="button"
                   onClick={() => setTestTargetChannel('ADMIN')}
                   className={`p-3.5 rounded-xl border text-left transition cursor-pointer ${testTargetChannel === 'ADMIN'
-                      ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-500/20 shadow-2xs'
-                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
+                    ? 'bg-sky-50 border-sky-300 ring-2 ring-sky-500/20 shadow-2xs'
+                    : 'bg-slate-50 border-slate-200 hover:bg-slate-100/70'
                     }`}
                 >
                   <div className="flex items-center justify-between mb-1">
@@ -3486,8 +3485,8 @@ function SettingsContent() {
                       disabled={!newUnit || newUnit === 'All Units'}
                       onClick={() => setIsNewZoneDropdownOpen((prev) => !prev)}
                       className={`w-full px-3 py-2 text-left bg-white border rounded-xl flex items-center justify-between transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isNewZoneDropdownOpen
-                          ? 'border-emerald-600 ring-2 ring-emerald-600/20'
-                          : 'border-slate-300 hover:border-slate-400'
+                        ? 'border-emerald-600 ring-2 ring-emerald-600/20'
+                        : 'border-slate-300 hover:border-slate-400'
                         }`}
                     >
                       <div className="flex items-center gap-2 truncate">
@@ -3557,8 +3556,8 @@ function SettingsContent() {
                                     );
                                   }}
                                   className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition select-none text-xs ${isChecked
-                                      ? 'bg-emerald-50 text-emerald-900 font-semibold'
-                                      : 'hover:bg-slate-50 text-slate-700'
+                                    ? 'bg-emerald-50 text-emerald-900 font-semibold'
+                                    : 'hover:bg-slate-50 text-slate-700'
                                     }`}
                                 >
                                   <div className="flex items-center gap-2.5">
@@ -3823,8 +3822,8 @@ function SettingsContent() {
                       disabled={!editUnit || editUnit === 'All Units'}
                       onClick={() => setIsEditZoneDropdownOpen((prev) => !prev)}
                       className={`w-full px-3 py-2 text-left bg-white border rounded-xl flex items-center justify-between transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${isEditZoneDropdownOpen
-                          ? 'border-emerald-600 ring-2 ring-emerald-600/20'
-                          : 'border-slate-300 hover:border-slate-400'
+                        ? 'border-emerald-600 ring-2 ring-emerald-600/20'
+                        : 'border-slate-300 hover:border-slate-400'
                         }`}
                     >
                       <div className="flex items-center gap-2 truncate">
@@ -3894,8 +3893,8 @@ function SettingsContent() {
                                     );
                                   }}
                                   className={`flex items-center justify-between p-2 rounded-lg cursor-pointer transition select-none text-xs ${isChecked
-                                      ? 'bg-emerald-50 text-emerald-900 font-semibold'
-                                      : 'hover:bg-slate-50 text-slate-700'
+                                    ? 'bg-emerald-50 text-emerald-900 font-semibold'
+                                    : 'hover:bg-slate-50 text-slate-700'
                                     }`}
                                 >
                                   <div className="flex items-center gap-2.5">

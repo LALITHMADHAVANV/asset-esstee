@@ -6,6 +6,7 @@ import { ToastProvider } from '@/context/ToastContext';
 import { NavProvider } from '@/context/NavContext';
 import { AppDataLoading } from '@/components/layout/AppDataLoading';
 import { NativePushRegistration } from '@/components/layout/NativePushRegistration';
+import { MechanicCallListener } from '@/components/calls/MechanicCallListener';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -42,6 +43,7 @@ export default function RootLayout({
           <NavProvider>
             <ToastProvider>
               <NativePushRegistration />
+              <MechanicCallListener />
               <AppDataLoading>{children}</AppDataLoading>
             </ToastProvider>
           </NavProvider>

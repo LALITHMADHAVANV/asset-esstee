@@ -1,5 +1,6 @@
 package com.maintenance.module;
 
+import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -20,6 +21,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
 
     private static final long BACK_EXIT_INTERVAL_MS = 2000L;
+    public static final String EXTRA_OPEN_URL = "open_url";
 
     private static final String BACK_HANDLER_JS =
         "(function() {" +
@@ -72,9 +74,52 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(SafePushNotificationsPlugin.class);
+        registerPlugin(MechanicCallPlugin.class);
         super.onCreate(savedInstanceState);
         applySafeSystemBarInsets();
         registerBackNavigationHandler();
+        handleOpenUrlIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOpenUrlIntent(intent);
+    }
+
+    private void handleOpenUrlIntent(Intent intent) {
+        if (intent == null) return;
+        String openPath = intent.getStringExtra(EXTRA_OPEN_URL);
+        if (openPath == null || openPath.trim().isEmpty()) return;
+        intent.removeExtra(EXTRA_OPEN_URL);
+
+        final String cleanPath = openPath.trim();
+        if (this.bridge == null || this.bridge.getWebView() == null) return;
+        WebView webView = this.bridge.getWebView();
+        webView.post(() -> {
+            String targetUrl = cleanPath;
+            if (!cleanPath.startsWith("http://") && !cleanPath.startsWith("https://")) {
+                String baseUrl = MechanicCallPrefs.getApiBaseUrl(this);
+                if (baseUrl == null || baseUrl.isEmpty()) {
+                    String currentUrl = webView.getUrl();
+                    if (currentUrl != null && !currentUrl.isEmpty()) {
+                        try {
+                            Uri parsed = Uri.parse(currentUrl);
+                            if (parsed.getScheme() != null && parsed.getEncodedAuthority() != null) {
+                                baseUrl = parsed.getScheme() + "://" + parsed.getEncodedAuthority();
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+                if (baseUrl != null && !baseUrl.isEmpty()) {
+                    targetUrl = baseUrl + (cleanPath.startsWith("/") ? cleanPath : "/" + cleanPath);
+                }
+            }
+            if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
+                webView.loadUrl(targetUrl);
+            }
+        });
     }
 
     @SuppressWarnings("deprecation")

@@ -6,6 +6,7 @@ import { isTechnicalRole } from '@/lib/constants/roles';
 import { FACTORY_UNITS, matchesUnit } from '@/lib/constants/units';
 import { sendTelegramAlert } from '@/lib/services/telegramService';
 import { notifyBreakdownPush, notifyUnitRelocationPush } from '@/lib/services/pushNotificationService';
+import { ensureMechanicCallLoopForTicket } from '@/lib/services/mechanicCallService';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -146,6 +147,12 @@ async function reportBreakdown(
       { $set: { status: 'BREAKDOWN' as MachineStatus, updatedAt: nowIso } }
     ),
   ]);
+
+  if (verifiedAssignee) {
+    await ensureMechanicCallLoopForTicket(db, ticket, machine).catch((callErr) => {
+      console.warn('[Public Scan] Mechanic call loop init warning:', (callErr as Error)?.message || callErr);
+    });
+  }
 
   await sendTelegramAlert({
     companySlug: db.tenant,

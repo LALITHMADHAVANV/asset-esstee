@@ -2,8 +2,10 @@
 @import "./plant-command.css";
 
 :root {
-  --background: #f1f5f9; /* bg-slate-100 */
-  --foreground: #1e293b; /* text-slate-800 */
+  --background: #f1f5f9;
+  /* bg-slate-100 */
+  --foreground: #1e293b;
+  /* text-slate-800 */
 }
 
 html {
@@ -44,6 +46,7 @@ body.plant-command {
 .pb-safe {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
+
 .pt-safe {
   padding-top: env(safe-area-inset-top);
 }
@@ -53,13 +56,16 @@ body.plant-command {
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: #f1f5f9;
 }
+
 ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
   border-radius: 4px;
 }
+
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
@@ -67,6 +73,7 @@ body.plant-command {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -74,15 +81,19 @@ body.plant-command {
 
 /* Pulse animation for critical breakdown badges */
 @keyframes subtle-pulse {
-  0%, 100% {
+
+  0%,
+  100% {
     opacity: 1;
     transform: scale(1);
   }
+
   50% {
     opacity: 0.85;
     transform: scale(1.03);
   }
 }
+
 .urgent-pulse {
   animation: subtle-pulse 1.8s infinite ease-in-out;
 }
@@ -92,6 +103,7 @@ body.plant-command {
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -108,10 +120,12 @@ body.plant-command {
     opacity: 0.55;
     transform: scale(0.96);
   }
+
   70% {
     opacity: 0;
     transform: scale(1.22);
   }
+
   100% {
     opacity: 0;
     transform: scale(1.22);
@@ -212,8 +226,8 @@ body.plant-command {
   }
 
   /* Dedicated QR Print Isolation: When printing QR codes, hide all other page elements */
-  body.printing-bulk-qr-active > *:not(#bulk-qr-print-portal),
-  body.printing-single-qr-active > *:not(#single-qr-print-portal) {
+  body.printing-bulk-qr-active>*:not(#bulk-qr-print-portal),
+  body.printing-single-qr-active>*:not(#single-qr-print-portal) {
     display: none !important;
     visibility: hidden !important;
   }
@@ -237,7 +251,7 @@ body.plant-command {
     visibility: visible !important;
   }
 
-  body.printing-relocation-dc-active > *:not(#relocation-dc-print-portal) {
+  body.printing-relocation-dc-active>*:not(#relocation-dc-print-portal) {
     display: none !important;
   }
 
@@ -369,14 +383,15 @@ body.plant-command {
 }
 
 /* Shared Plant Command Accessibility & Chrome */
-button, a, input, select, textarea {
+button,
+a,
+input,
+select,
+textarea {
   -webkit-tap-highlight-color: transparent;
 }
 
-:focus-visible {
-  outline: 2px solid #059669;
-  outline-offset: 2px;
-}
+
 
 .skip-navigation {
   position: fixed;
@@ -391,12 +406,16 @@ button, a, input, select, textarea {
   font-weight: 700;
   color: #065f46;
 }
+
 .skip-navigation:focus {
   top: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+
+  *,
+  *::before,
+  *::after {
     animation-duration: .01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: .01ms !important;

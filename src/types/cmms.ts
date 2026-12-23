@@ -379,4 +379,75 @@ export interface PartRequisition {
   storeNotes?: string;
 }
 
+export type MechanicCallLoopStatus =
+  | 'ACTIVE'
+  | 'CLOSED_WORK_STARTED'
+  | 'CLOSED_COMPLETED'
+  | 'CLOSED_REJECTED'
+  | 'CLOSED_REASSIGNED';
+
+export type MechanicCallOutcome =
+  | 'RINGING'
+  | 'IN_CALL'
+  | 'ANSWERED_AUTO_CUT'
+  | 'ANSWERED_HUNG_UP'
+  | 'MISSED'
+  | 'DECLINED'
+  | 'CANCELLED_WORK_STARTED';
+
+export interface MechanicCallAttempt {
+  attemptId: string;
+  attemptNumber: number;
+  ringStartedAt: string;
+  answeredAt: string | null;
+  endedAt: string | null;
+  outcome: MechanicCallOutcome;
+  attendSeconds: number | null;
+  listenSeconds: number | null;
+  clientPlatform: 'ANDROID_APK' | 'WEB';
+}
+
+export interface MechanicCallRecord {
+  id: string;
+  ticketId: string;
+  machineId: string;
+  machineName: string;
+  unit: string;
+  zone: string;
+  line: string;
+  faultCategory: string;
+  faultDetails: string;
+  urgency: RepairUrgency;
+  reportedBy: string;
+  company: string;
+  companySlug: string;
+  assigneeUid: string | null;
+  assigneeName: string;
+  assigneeEmail: string | null;
+  assigneeUsername: string | null;
+  voiceScript: string;
+  ticketUrl: string;
+  loopStatus: MechanicCallLoopStatus;
+  retryIntervalSeconds: number;
+  ringTimeoutSeconds: number;
+  nextCallAt: string;
+  activeAttemptId: string | null;
+  activeAttemptStartedAt: string | null;
+  totalAttempts: number;
+  answeredAttempts: number;
+  missedAttempts: number;
+  declinedAttempts: number;
+  firstAnsweredAt: string | null;
+  firstAttendSeconds: number | null;
+  totalListenSeconds: number;
+  workStartedAt: string | null;
+  timeToStartWorkSeconds: number | null;
+  isTest?: boolean;
+  attempts: MechanicCallAttempt[];
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+}
+
+
 
