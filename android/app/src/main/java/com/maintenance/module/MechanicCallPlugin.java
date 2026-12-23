@@ -73,9 +73,7 @@ public class MechanicCallPlugin extends Plugin {
             intent.setAction(MechanicCallService.ACTION_START);
             ContextCompat.startForegroundService(getContext(), intent);
 
-            JSObject ret = new JSObject();
-            ret.put("running", true);
-            call.resolve(ret);
+            call.resolve(buildStatusObject());
         } catch (Exception ex) {
             call.reject("Failed to start MechanicCallService: " + ex.getMessage());
         }
@@ -95,6 +93,7 @@ public class MechanicCallPlugin extends Plugin {
     @PluginMethod
     public void dismissActiveCall(PluginCall call) {
         String ticketId = call.getString("ticketId", "");
+        MechanicCallService.stopRingingAndCancelTimeout(getContext());
         Intent cancelIntent = new Intent(MechanicCallService.ACTION_CANCEL_CALL);
         cancelIntent.setPackage(getContext().getPackageName());
         cancelIntent.putExtra(MechanicCallService.EXTRA_CANCEL_TICKET_ID, ticketId);
@@ -104,8 +103,54 @@ public class MechanicCallPlugin extends Plugin {
 
     @PluginMethod
     public void getStatus(PluginCall call) {
+        call.resolve(buildStatusObject());
+    }
+
+    @PluginMethod
+    public void openOverlaySettings(PluginCall call) {
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void openFullScreenIntentSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:" + getContext().getPackageName())
+                );
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(intent);
+            } catch (Exception ignored) {}
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void requestIgnoreBatteryOptimizations(PluginCall call) {
+        try {
+            Intent intent = new Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (Exception ignored) {}
+        call.resolve();
+    }
+
+    private JSObject buildStatusObject() {
         JSObject ret = new JSObject();
         ret.put("running", MechanicCallService.isRunning());
+        ret.put("canDrawOverlays", Settings.canDrawOverlays(getContext()));
 
         boolean canFullScreen = true;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -120,19 +165,6 @@ public class MechanicCallPlugin extends Plugin {
             ignoringBattery = pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
         }
         ret.put("ignoringBatteryOptimizations", ignoringBattery);
-        call.resolve(ret);
-    }
-
-    @PluginMethod
-    public void openFullScreenIntentSettings(PluginCall call) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            Intent intent = new Intent(
-                Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                Uri.parse("package:" + getContext().getPackageName())
-            );
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(intent);
-        }
-        call.resolve();
+        return ret;
     }
 }

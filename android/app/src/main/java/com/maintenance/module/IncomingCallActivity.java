@@ -1,24 +1,17 @@
 package com.maintenance.module;
 
 import android.app.KeyguardManager;
-import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
-import android.media.RingtoneManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.os.VibratorManager;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.view.View;
@@ -27,20 +20,14 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import org.json.JSONObject;
 
 /**
  * Full-screen native incoming breakdown call UI for mechanics.
- * Rings + vibrates even over the lock screen. On Answer, speaks the machine issue & floor line
- * via Android TextToSpeech, logs exact attendSeconds & listenSeconds, auto-cuts when done,
- * and opens the ticket screen in MainActivity so the mechanic can tap Start Work immediately.
+ * Ringtone & vibration start immediately inside MechanicCallService when the breakdown arrives.
+ * On Answer (or auto-answer from the CallStyle banner), stops ringing, speaks the machine issue
+ * & floor line via Android TextToSpeech, logs exact attendSeconds & listenSeconds, auto-cuts
+ * when finished, and opens the ticket screen in MainActivity so the mechanic can tap Start Work.
  */
 public class IncomingCallActivity extends AppCompatActivity {
 
@@ -60,6 +47,8 @@ public class IncomingCallActivity extends AppCompatActivity {
     public static final String EXTRA_TICKET_URL = "ticket_url";
     public static final String EXTRA_RING_TIMEOUT_SEC = "ring_timeout_sec";
     public static final String EXTRA_IS_TEST = "is_test";
+    public static final String EXTRA_RING_STARTED_ELAPSED_MS = "ring_started_elapsed_ms";
+    public static final String EXTRA_AUTO_ANSWER = "auto_answer";
 
     private static final String UTTERANCE_ID = "geartrack_breakdown_voice";
 
@@ -69,8 +58,8 @@ public class IncomingCallActivity extends AppCompatActivity {
     private String ticketId = "";
     private String voiceScript = "";
     private String ticketUrl = "";
-    private int ringTimeoutSeconds = 40;
     private boolean isTest = false;
+    private boolean autoAnswerOnLaunch = false;
 
     private boolean isAnswered = false;
     private boolean isFinished = false;
@@ -84,11 +73,8 @@ public class IncomingCallActivity extends AppCompatActivity {
     private LinearLayout layoutRingingActions;
     private Button btnEndCall;
 
-    private MediaPlayer ringPlayer;
-    private Vibrator vibrator;
     private TextToSpeech tts;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private final ExecutorService networkExecutor = Executors.newSingleThreadExecutor();
 
     private final Runnable timerTickRunnable = new Runnable() {
         @Override
@@ -106,12 +92,6 @@ public class IncomingCallActivity extends AppCompatActivity {
         }
     };
 
-    private final Runnable ringTimeoutRunnable = () -> {
-        if (!isAnswered && !isFinished) {
-            endCallAndFinish("MISSED", false);
-        }
-    };
-
     private final Runnable speechSafetyCutRunnable = () -> {
         if (isAnswered && !isFinished) {
             endCallAndFinish("ANSWERED_AUTO_CUT", !isTest);
@@ -124,10 +104,8 @@ public class IncomingCallActivity extends AppCompatActivity {
             if (!MechanicCallService.ACTION_CANCEL_CALL.equals(intent.getAction())) return;
             String cancelTicket = intent.getStringExtra(MechanicCallService.EXTRA_CANCEL_TICKET_ID);
             if (cancelTicket == null || cancelTicket.isEmpty() || cancelTicket.equals(ticketId)) {
-                stopAllAudio();
+                stopLocalAudio();
                 isFinished = true;
-                MechanicCallService.clearActiveAttempt(attemptId);
-                dismissCallNotification();
                 finish();
             }
         }
@@ -139,15 +117,36 @@ public class IncomingCallActivity extends AppCompatActivity {
         configureLockScreenDisplay();
         setContentView(R.layout.activity_incoming_call);
 
-        readExtras(getIntent());
-        bindViews();
         registerCancelReceiver();
+        applyIntent(getIntent());
+    }
 
-        ringStartedElapsedMs = SystemClock.elapsedRealtime();
-        postCallEventAsync("RING_STARTED", null, null, null);
-        startRingtoneAndVibration();
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_AUTO_ANSWER, false) && !isAnswered) {
+            answerCall();
+            return;
+        }
+        String newAttemptId = intent != null ? intent.getStringExtra(EXTRA_ATTEMPT_ID) : null;
+        if (newAttemptId != null && !newAttemptId.isEmpty() && !newAttemptId.equals(attemptId)) {
+            isAnswered = false;
+            isFinished = false;
+            stopLocalAudio();
+            applyIntent(intent);
+        }
+    }
+
+    private void applyIntent(Intent intent) {
+        readExtras(intent);
+        bindViews(intent);
+        mainHandler.removeCallbacks(timerTickRunnable);
         mainHandler.post(timerTickRunnable);
-        mainHandler.postDelayed(ringTimeoutRunnable, Math.max(15, ringTimeoutSeconds) * 1000L);
+
+        if (autoAnswerOnLaunch) {
+            answerCall();
+        }
     }
 
     @SuppressWarnings("deprecation")
@@ -171,8 +170,14 @@ public class IncomingCallActivity extends AppCompatActivity {
         ticketId = safeExtra(intent, EXTRA_TICKET_ID, "");
         voiceScript = safeExtra(intent, EXTRA_VOICE_SCRIPT, "Breakdown call assigned. Please check Gear Track.");
         ticketUrl = safeExtra(intent, EXTRA_TICKET_URL, "");
-        ringTimeoutSeconds = intent.getIntExtra(EXTRA_RING_TIMEOUT_SEC, 40);
         isTest = intent.getBooleanExtra(EXTRA_IS_TEST, false);
+        autoAnswerOnLaunch = intent.getBooleanExtra(EXTRA_AUTO_ANSWER, false);
+
+        long serviceElapsed = intent.getLongExtra(EXTRA_RING_STARTED_ELAPSED_MS, 0L);
+        if (serviceElapsed <= 0L) {
+            serviceElapsed = MechanicCallService.getActiveRingStartedElapsedMs();
+        }
+        ringStartedElapsedMs = serviceElapsed > 0L ? serviceElapsed : SystemClock.elapsedRealtime();
     }
 
     private String safeExtra(Intent intent, String key, String fallback) {
@@ -180,8 +185,7 @@ public class IncomingCallActivity extends AppCompatActivity {
         return val != null && !val.trim().isEmpty() ? val.trim() : fallback;
     }
 
-    private void bindViews() {
-        Intent intent = getIntent();
+    private void bindViews(Intent intent) {
         TextView tvCallBadge = findViewById(R.id.tvCallBadge);
         TextView tvAttemptBadge = findViewById(R.id.tvAttemptBadge);
         TextView tvMachineId = findViewById(R.id.tvMachineId);
@@ -212,6 +216,11 @@ public class IncomingCallActivity extends AppCompatActivity {
         tvFaultCategory.setText(safeExtra(intent, EXTRA_FAULT_CATEGORY, "Machine Breakdown"));
         tvFaultDetails.setText(safeExtra(intent, EXTRA_FAULT_DETAILS, "Reported via floor QR scan."));
 
+        tvCallStatus.setText("INCOMING BREAKDOWN CALL");
+        tvHelperHint.setText("Answer to hear machine issue & floor line details");
+        layoutRingingActions.setVisibility(View.VISIBLE);
+        btnEndCall.setVisibility(View.GONE);
+
         Button btnDecline = findViewById(R.id.btnDeclineCall);
         Button btnAnswer = findViewById(R.id.btnAnswerCall);
 
@@ -229,62 +238,12 @@ public class IncomingCallActivity extends AppCompatActivity {
         }
     }
 
-    private void startRingtoneAndVibration() {
-        try {
-            Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-            if (ringtoneUri == null) {
-                ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
-            }
-            if (ringtoneUri != null) {
-                ringPlayer = new MediaPlayer();
-                ringPlayer.setAudioAttributes(
-                    new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                );
-                ringPlayer.setDataSource(this, ringtoneUri);
-                ringPlayer.setLooping(true);
-                ringPlayer.prepare();
-                ringPlayer.start();
-            }
-        } catch (Exception ignored) {}
-
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                vibrator = vm != null ? vm.getDefaultVibrator() : null;
-            } else {
-                vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-            }
-            if (vibrator != null && vibrator.hasVibrator()) {
-                long[] pattern = new long[] { 0, 800, 500, 800, 500 };
-                vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void stopRingtoneAndVibration() {
-        mainHandler.removeCallbacks(ringTimeoutRunnable);
-        if (ringPlayer != null) {
-            try {
-                if (ringPlayer.isPlaying()) ringPlayer.stop();
-                ringPlayer.release();
-            } catch (Exception ignored) {}
-            ringPlayer = null;
-        }
-        if (vibrator != null) {
-            try {
-                vibrator.cancel();
-            } catch (Exception ignored) {}
-            vibrator = null;
-        }
-    }
-
     private void answerCall() {
         if (isAnswered || isFinished) return;
         isAnswered = true;
-        stopRingtoneAndVibration();
+
+        // Immediately stop ringing + vibration started by MechanicCallService
+        MechanicCallService.stopRingingAndCancelTimeout(this);
 
         answeredElapsedMs = SystemClock.elapsedRealtime();
         attendSeconds = (int) Math.max(0L, Math.round((answeredElapsedMs - ringStartedElapsedMs) / 1000.0));
@@ -294,7 +253,16 @@ public class IncomingCallActivity extends AppCompatActivity {
         layoutRingingActions.setVisibility(View.GONE);
         btnEndCall.setVisibility(View.VISIBLE);
 
-        postCallEventAsync("ANSWERED", null, attendSeconds, null);
+        MechanicCallService.reportCallEventAsync(
+            this,
+            callId,
+            attemptId,
+            attemptNumber,
+            "ANSWERED",
+            null,
+            attendSeconds,
+            null
+        );
         requestKeyguardDismissSafely();
         startVoiceAnnouncement();
     }
@@ -369,8 +337,8 @@ public class IncomingCallActivity extends AppCompatActivity {
         if (isFinished) return;
         isFinished = true;
 
-        stopAllAudio();
-        dismissCallNotification();
+        stopLocalAudio();
+        MechanicCallService.stopRingingAndCancelTimeout(this);
         MechanicCallService.clearActiveAttempt(attemptId);
 
         Integer listenSec = 0;
@@ -379,7 +347,16 @@ public class IncomingCallActivity extends AppCompatActivity {
         }
         Integer attendPayload = attendSeconds >= 0 ? attendSeconds : null;
 
-        postCallEventAsync("ENDED", outcome, attendPayload, listenSec);
+        MechanicCallService.reportCallEventAsync(
+            this,
+            callId,
+            attemptId,
+            attemptNumber,
+            "ENDED",
+            outcome,
+            attendPayload,
+            listenSec
+        );
 
         if (openTicketPage && !ticketUrl.isEmpty()) {
             Intent openMain = new Intent(this, MainActivity.class);
@@ -391,11 +368,9 @@ public class IncomingCallActivity extends AppCompatActivity {
         finish();
     }
 
-    private void stopAllAudio() {
+    private void stopLocalAudio() {
         mainHandler.removeCallbacks(timerTickRunnable);
-        mainHandler.removeCallbacks(ringTimeoutRunnable);
         mainHandler.removeCallbacks(speechSafetyCutRunnable);
-        stopRingtoneAndVibration();
         if (tts != null) {
             try {
                 tts.stop();
@@ -405,71 +380,12 @@ public class IncomingCallActivity extends AppCompatActivity {
         }
     }
 
-    private void dismissCallNotification() {
-        try {
-            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) {
-                nm.cancel(MechanicCallService.INCOMING_CALL_NOTIFICATION_ID);
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void postCallEventAsync(
-        String event,
-        String outcome,
-        Integer attendSec,
-        Integer listenSec
-    ) {
-        final String baseUrl = MechanicCallPrefs.getApiBaseUrl(this);
-        final String token = MechanicCallPrefs.getAuthToken(this);
-        final String companySlug = MechanicCallPrefs.getCompanySlug(this);
-        if (baseUrl.isEmpty() || token.isEmpty() || callId.isEmpty() || attemptId.isEmpty()) {
-            return;
-        }
-
-        networkExecutor.execute(() -> {
-            HttpURLConnection conn = null;
-            try {
-                URL url = new URL(baseUrl + "/api/mechanic-calls/events");
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setRequestMethod("POST");
-                conn.setDoOutput(true);
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(6000);
-                conn.setRequestProperty("Content-Type", "application/json");
-                conn.setRequestProperty("Authorization", "Bearer " + token);
-                conn.setRequestProperty("x-company-slug", companySlug);
-
-                JSONObject body = new JSONObject();
-                body.put("callId", callId);
-                body.put("attemptId", attemptId);
-                body.put("attemptNumber", attemptNumber);
-                body.put("event", event);
-                body.put("clientPlatform", "ANDROID_APK");
-                if (outcome != null) body.put("outcome", outcome);
-                if (attendSec != null) body.put("attendSeconds", attendSec);
-                if (listenSec != null) body.put("listenSeconds", listenSec);
-
-                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(bytes);
-                }
-                conn.getResponseCode();
-            } catch (Exception ignored) {
-                // Non-blocking telemetry
-            } finally {
-                if (conn != null) conn.disconnect();
-            }
-        });
-    }
-
     @Override
     protected void onDestroy() {
-        stopAllAudio();
+        stopLocalAudio();
         try {
             unregisterReceiver(cancelReceiver);
         } catch (Exception ignored) {}
-        networkExecutor.shutdown();
         super.onDestroy();
     }
 }
