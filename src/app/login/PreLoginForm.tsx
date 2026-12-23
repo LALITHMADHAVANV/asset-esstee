@@ -52,8 +52,8 @@ export function PreLoginForm({ companySlug, companyName, description }: PreLogin
 
   return (
     <main className="login-page min-h-screen bg-slate-100 text-slate-800 grid grid-cols-1 lg:grid-cols-2">
-      {/* ─── LEFT STORY PANEL (login-story) ─────────────────────────────── */}
-      <section className="login-story bg-slate-900 text-white p-8 sm:p-12 lg:p-14 flex flex-col justify-between gap-10 relative overflow-hidden">
+      {/* ─── LEFT STORY PANEL (desktop only, hidden on mobile/APK) ───────── */}
+      <section className="login-story hidden lg:flex bg-slate-900 text-white p-8 sm:p-12 lg:p-14 flex-col justify-between gap-10 relative overflow-hidden">
         <div className="space-y-8 relative z-10">
           {/* Brand Mark */}
           <div className="flex items-center justify-between gap-3">
@@ -140,8 +140,25 @@ export function PreLoginForm({ companySlug, companyName, description }: PreLogin
       </section>
 
       {/* ─── RIGHT FORM PANEL (login-form-side) ─────────────────────────── */}
-      <section className="login-form-side flex items-center justify-center p-6 sm:p-10 bg-slate-100">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+      <section className="login-form-side min-h-screen lg:min-h-0 flex flex-col items-center justify-center p-5 sm:p-10 bg-slate-100">
+        {/* Compact Mobile / APK Brand Header */}
+        <div className="lg:hidden w-full max-w-md flex items-center justify-between gap-3 mb-5 px-1">
+          <div className="flex items-center gap-2.5">
+            <div className="bg-white rounded-xl p-1.5 border border-slate-200 shadow-xs inline-flex items-center justify-center">
+              <GearTrackLogo size={26} />
+            </div>
+            <span className="text-lg font-extrabold tracking-tight text-slate-900">GEAR TRACK</span>
+          </div>
+
+          {companyName && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-700 shadow-xs">
+              <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{companyName}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="w-full max-w-md bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
