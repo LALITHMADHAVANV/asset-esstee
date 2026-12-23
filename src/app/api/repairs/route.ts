@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { getDatabase, TenantError } from '@/lib/mongodb';
 import { RepairTicket } from '@/types/cmms';
 import { sendTelegramAlert } from '@/lib/services/telegramService';
+import {
+  closeMechanicCallLoop,
+  ensureMechanicCallLoopForTicket,
+} from '@/lib/services/mechanicCallService';
 
 export async function GET(req: Request) {
   try {
@@ -61,6 +65,14 @@ export async function POST(req: Request) {
         { id: ticket.machineId },
         { $set: { status: 'BREAKDOWN', updatedAt: new Date().toISOString() } }
       );
+    }
+
+    // 2b. Queue automated APK voice call loop when assigned to a mechanic
+    const postAssignee = ticket.attendedBy || (ticket as unknown as { assignedTo?: string }).assignedTo;
+    if (postAssignee && ticket.status !== 'IN_PROGRESS' && ticket.status !== 'COMPLETED' && ticket.status !== 'REJECTED') {
+      await ensureMechanicCallLoopForTicket(db, ticket, machine).catch((callErr) => {
+        console.warn('[API Repairs POST] Mechanic call loop init warning:', (callErr as Error)?.message || callErr);
+      });
     }
 
     // 3. Trigger Telegram notification for new breakdown tickets (routed by Unit with Attender)
@@ -127,8 +139,11 @@ export async function PATCH(req: Request) {
 
     const machineId = existingTicket?.machineId || updates.machineId;
 
-    // 1. If technician starts work (status = IN_PROGRESS or startedAt is set), dispatch STARTED notification
+    // 1. If technician starts work (status = IN_PROGRESS or startedAt is set), close call loop & dispatch STARTED notification
     if (updates.status === 'IN_PROGRESS' || (updates.startedAt && updates.status !== 'COMPLETED')) {
+      await closeMechanicCallLoop(db, id, 'CLOSED_WORK_STARTED', updates.startedAt || new Date().toISOString()).catch((callErr) => {
+        console.warn('[API Repairs PATCH] Close call loop warning:', (callErr as Error)?.message || callErr);
+      });
       try {
         const ticket = existingTicket || await db.rawCollection('repair_tickets').findOne({ $or: [{ id }, { ticketId: id }] });
         const machine = machineId ? await db.rawCollection('machines').findOne({ id: machineId }) : null;
@@ -158,6 +173,7 @@ export async function PATCH(req: Request) {
 
     // 2. If ticket is marked COMPLETED, restore machine to ACTIVE and dispatch resolved alert
     if (updates.status === 'COMPLETED') {
+      await closeMechanicCallLoop(db, id, 'CLOSED_COMPLETED', updates.completedAt || updates.resolvedAt || new Date().toISOString()).catch(() => {});
       try {
         if (machineId) {
           await db.rawCollection('machines').updateOne(
@@ -226,6 +242,7 @@ export async function PATCH(req: Request) {
 
     // 3. If ticket is marked REJECTED, restore machine to ACTIVE and dispatch rejection alert
     if (updates.status === 'REJECTED') {
+      await closeMechanicCallLoop(db, id, 'CLOSED_REJECTED', new Date().toISOString()).catch(() => {});
       try {
         if (machineId) {
           await db.rawCollection('machines').updateOne(
@@ -260,6 +277,36 @@ export async function PATCH(req: Request) {
       }
     }
 
+    // 4. If ticket was assigned/reassigned to a mechanic while still pending/assigned, start or transfer call loop
+    const patchAssignee = updates.attendedBy || updates.assignedTo;
+    const effectiveStatus = String(updates.status || existingTicket?.status || 'PENDING').toUpperCase();
+    if (
+      patchAssignee &&
+      effectiveStatus !== 'IN_PROGRESS' &&
+      effectiveStatus !== 'COMPLETED' &&
+      effectiveStatus !== 'REJECTED' &&
+      !updates.startedAt
+    ) {
+      try {
+        const mergedTicket = {
+          ...(existingTicket || {}),
+          ...updates,
+          id,
+          machineId: machineId || existingTicket?.machineId || '',
+          attendedBy: patchAssignee,
+          status: effectiveStatus,
+        };
+        const machine = mergedTicket.machineId
+          ? await db.rawCollection('machines').findOne({ id: mergedTicket.machineId })
+          : null;
+        if (mergedTicket.machineId) {
+          await ensureMechanicCallLoopForTicket(db, mergedTicket as RepairTicket, machine as any);
+        }
+      } catch (callErr) {
+        console.warn('[API Repairs PATCH] Reassignment call loop warning:', (callErr as Error)?.message || callErr);
+      }
+    }
+
     return NextResponse.json({ success: true, message: `Repair ticket ${id} updated` });
   } catch (err: unknown) {
     if (err instanceof TenantError) return NextResponse.json({ error: err.message }, { status: err.statusCode });
@@ -290,6 +337,7 @@ export async function DELETE(req: Request) {
     }
 
     await db.rawCollection('repair_tickets').deleteOne({ id });
+    await closeMechanicCallLoop(db, id, 'CLOSED_REJECTED', new Date().toISOString()).catch(() => {});
     return NextResponse.json({ success: true, message: `Repair ticket ${id} deleted` });
   } catch (err: unknown) {
     if (err instanceof TenantError) return NextResponse.json({ error: err.message }, { status: err.statusCode });

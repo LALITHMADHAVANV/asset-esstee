@@ -29,6 +29,7 @@ import {
   FileCheck2,
   UserPlus,
   TrendingUp,
+  PhoneCall,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
@@ -245,6 +246,7 @@ export function Sidebar() {
           {
             title: 'PEOPLE',
             items: [
+              { label: 'Call Alert Reports', href: '/dashboard/call-reports', icon: PhoneCall },
               { label: 'Department KPI', href: '/dashboard/kpi', icon: Award },
               { label: 'Settings', href: '/dashboard/settings', icon: Settings },
             ],
@@ -292,6 +294,7 @@ export function Sidebar() {
                 badgeColor: 'bg-amber-100 text-amber-800',
               },
               { label: 'T&A', href: '/dashboard/history', icon: History },
+              { label: 'Call Alert Reports', href: '/dashboard/call-reports', icon: PhoneCall },
             ],
           },
         ];
@@ -321,6 +324,7 @@ export function Sidebar() {
             items: [
               { label: 'Part Indents', href: '/dashboard/inventory', icon: Package },
               { label: 'T&A', href: '/dashboard/history', icon: History },
+              { label: 'My Call Alerts', href: '/dashboard/call-reports', icon: PhoneCall },
             ],
           },
         ];
@@ -371,6 +375,7 @@ export function Sidebar() {
           items: [
             { label: 'Equipment Fleet', href: '/dashboard/asset-types', icon: Boxes },
             { label: 'T&A', href: '/dashboard/history', icon: History },
+            { label: 'Call Alert Reports', href: '/dashboard/call-reports', icon: PhoneCall },
           ],
         },
       ];

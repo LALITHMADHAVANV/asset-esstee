@@ -275,6 +275,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authRevision.current += 1;
     setUser(null);
     try {
+      const win = typeof window !== 'undefined' ? (window as unknown as {
+        Capacitor?: { Plugins?: { MechanicCall?: { stopMonitoring?: () => Promise<void> } } };
+      }) : null;
+      await win?.Capacitor?.Plugins?.MechanicCall?.stopMonitoring?.();
+    } catch { }
+    try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     } catch { }
 
