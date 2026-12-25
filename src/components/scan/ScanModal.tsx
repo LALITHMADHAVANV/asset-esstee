@@ -30,9 +30,7 @@ export function ScanModal({
   const [activeTab, setActiveTab] = useState<'report' | 'relocate'>('report');
 
   // Report fault fields
-  const [faultType, setFaultType] = useState<string>(
-    'Skipping Stitches / Looper Timing Misalignment'
-  );
+  const [faultType, setFaultType] = useState<string>('');
   const [urgency, setUrgency] = useState<RepairUrgency>('CRITICAL');
   const [faultNotes, setFaultNotes] = useState<string>('');
   const [selectedMechanic, setSelectedMechanic] = useState<string>('');
@@ -94,20 +92,6 @@ export function ScanModal({
   }, [preselectedMachineId]);
 
   const currentMachine = visibleMachines.find((m) => m.id === selectedMachineId) || visibleMachines[0];
-
-  useEffect(() => {
-    if (!currentMachine) return;
-    const category = currentMachine.category || 'MACHINE';
-    if (category === 'TABLE') setFaultType('Table Top Surface Damaged / Splintered Laminate');
-    else if (category === 'CHAIR') setFaultType('Hydraulic Gas-Lift Cylinder Sinking Under Weight');
-    else if (category === 'LIGHT' || currentMachine.type?.startsWith('LIGHT') || currentMachine.id?.startsWith('LGT')) setFaultType('Overhead LED Driver Ballast Flickering');
-    else if (category === 'FAN' || currentMachine.type?.startsWith('FAN') || currentMachine.id?.startsWith('FAN')) setFaultType('Ceiling Downrod Vibration / Blade Angle Imbalance');
-    else if (category === 'UTILITY') setFaultType('Steam Pressure Drop Below Operating 4 Bar');
-    else if (category === 'VEHICLE') setFaultType('Vehicle Engine / Drive System Fault');
-    else if (category === 'APPLIANCES') setFaultType('Appliance Power Supply / Control Fault');
-    else if (category === 'FURNITURE') setFaultType('Furniture Structural / Mounting Damage');
-    else setFaultType('Skipping Stitches / Looper Timing Misalignment');
-  }, [currentMachine?.id, currentMachine?.category, currentMachine?.type]);
 
   // Show all registered technicians across all units (prioritizing machine's unit first)
   const availableMechanics = useMemo(() => {
@@ -183,6 +167,7 @@ export function ScanModal({
           : `Breakdown #${ticketId} dispatched for ${currentMachine.id} on ${currentMachine.area || currentMachine.currentLine}!`,
         'success'
       );
+      setFaultType('');
       setFaultNotes('');
       setSelectedMechanic('');
       onClose();
@@ -381,96 +366,18 @@ export function ScanModal({
           {activeTab === 'report' && (
             <form onSubmit={handleBreakdownSubmit} className="space-y-3.5">
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="scan-modal-fault-type" className="block text-xs font-semibold text-slate-600">
-                    Specific Asset Fault or Defect *
-                  </label>
-                  {faultType && (
-                    <button
-                      type="button"
-                      onClick={() => setFaultType('')}
-                      className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
-                    >
-                      Clear &amp; type
-                    </button>
-                  )}
-                </div>
+                <label htmlFor="scan-modal-fault-type" className="block text-xs font-semibold text-slate-600 mb-1">
+                  Specific Asset Fault or Defect *
+                </label>
                 <input
                   id="scan-modal-fault-type"
                   type="text"
                   value={faultType}
                   onChange={(e) => setFaultType(e.target.value)}
                   required
-                  list="scan-modal-fault-options"
-                  placeholder="Type fault type or pick a suggestion..."
+                  placeholder="Enter fault type..."
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-slate-800 focus:bg-white transition"
                 />
-                <datalist id="scan-modal-fault-options">
-                  {currentMachine?.category === 'TABLE' ? (
-                    <>
-                      <option value="Table Top Surface Damaged / Splintered Laminate" />
-                      <option value="K-Stand Iron Base Shaking / Leg Leveler Broken" />
-                      <option value="Waste Chute / Vacuum Fabric Cutout Blocked" />
-                      <option value="Embedded Metric Rule Peeling or Worn Off" />
-                    </>
-                  ) : currentMachine?.category === 'CHAIR' ? (
-                    <>
-                      <option value="Hydraulic Gas-Lift Cylinder Sinking Under Weight" />
-                      <option value="Castor Wheel Broken / Stiff Swivel Movement" />
-                      <option value="Lumbar Backrest Support Loose / Bolt Sheared" />
-                      <option value="Seat Foam Compressed / Fabric Torn" />
-                    </>
-                  ) : currentMachine?.category === 'FURNITURE' ? (
-                    <>
-                      <option value="Furniture Structural / Mounting Damage" />
-                      <option value="Furniture Surface / Finish Damage" />
-                      <option value="Furniture Drawer / Door / Lock Fault" />
-                    </>
-                  ) : currentMachine?.category === 'VEHICLE' ? (
-                    <>
-                      <option value="Vehicle Engine / Drive System Fault" />
-                      <option value="Vehicle Battery / Electrical Fault" />
-                      <option value="Vehicle Brake / Steering / Tire Fault" />
-                    </>
-                  ) : currentMachine?.category === 'APPLIANCES' ? (
-                    <>
-                      <option value="Appliance Power Supply / Control Fault" />
-                      <option value="Appliance Motor / Pump / Fan Fault" />
-                      <option value="Appliance Heating / Cooling Fault" />
-                    </>
-                  ) : currentMachine?.category === 'LIGHT' || currentMachine?.type?.startsWith('LIGHT') || currentMachine?.id?.startsWith('LGT') ? (
-                    <>
-                      <option value="Overhead LED Driver Ballast Flickering" />
-                      <option value="Needle Task Lamp Gooseneck Loose / Drifting" />
-                      <option value="Complete Fixture Darkness / Phase Circuit Fault" />
-                      <option value="Diffuser Shield Cracked / High Glare" />
-                    </>
-                  ) : currentMachine?.category === 'FAN' || currentMachine?.type?.startsWith('FAN') || currentMachine?.id?.startsWith('FAN') ? (
-                    <>
-                      <option value="Ceiling Downrod Vibration / Blade Angle Imbalance" />
-                      <option value="Dry Bearing Grinding Noise / Screeching" />
-                      <option value="Motor Thermal Overload / Trips Breaker" />
-                      <option value="Exhaust Blower Duct Blocked with Cotton Lint" />
-                    </>
-                  ) : currentMachine?.category === 'UTILITY' ? (
-                    <>
-                      <option value="Steam Pressure Drop Below Operating 4 Bar" />
-                      <option value="Compressor Air Leak / Drain Solenoid Stuck" />
-                      <option value="Pressure Relief Safety Valve Discharging" />
-                      <option value="Safety Unit Inspection Tag Expired / Low Pressure" />
-                    </>
-                  ) : (
-                    <>
-                      <option value="Skipping Stitches / Looper Timing Misalignment" />
-                      <option value="Frequent Needle Breakage" />
-                      <option value="Thread Tension / Puckering" />
-                      <option value="Motor Error / E-07 Controller" />
-                      <option value="Oil Reservoir Leakage" />
-                      <option value="Bobbin Winder / Cutter Jam" />
-                      <option value="Severe Noise & Vibration" />
-                    </>
-                  )}
-                </datalist>
               </div>
 
               {/* Assign to Mechanic Dropdown across All Units */}

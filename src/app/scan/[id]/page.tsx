@@ -74,58 +74,6 @@ const FLOOR_LINE_OPTIONS: FloorLine[] = [
   'Buffer Workshop',
 ];
 
-const FAULT_OPTIONS_BY_CATEGORY: Record<string, string[]> = {
-  MACHINE: [
-    'Skipping Stitches / Looper Timing Misalignment',
-    'Thread Breakage / Tension Assembly Fault',
-    'Needle Bar Jam / Hook Collision',
-    'Oil Leak / Auto-Lubrication Pump Failure',
-    'Servo Motor / Control Box Error',
-    'Belt Slippage / Pulley Noise',
-    'Thread Trimmer Knife Blunt / Solenoid Fault',
-    'Other Mechanical / Electrical Fault',
-  ],
-  TABLE: [
-    'Table Surface Damaged / Laminate Chipped',
-    'Stand Leg Bent / Leveling Bolt Fault',
-    'Edge Binding Loose / Frame Weld Crack',
-  ],
-  CHAIR: [
-    'Pneumatic Gas Cylinder Sinking / Pressure Loss',
-    'Caster Wheel Jammed / Base Crack',
-    'Backrest / Seat Cushion Detached',
-  ],
-  LIGHT: [
-    'High-Bay / Task Light Flickering or Dead Ballast',
-    'Power Switch / Wiring Short',
-    'Mounting Bracket Loose',
-  ],
-  FAN: [
-    'Industrial Fan Motor Bearing Noise / Blade Vibration',
-    'Regulator / Capacitor Failure',
-    'Guard Grill Loose',
-  ],
-  UTILITY: [
-    'Steam Boiler Heating Element / Pressure Valve Drop',
-    'Pneumatic Compressor Air Leak / Filter Blockage',
-    'Vacuum Motor Suction Loss',
-  ],
-  VEHICLE: [
-    'Vehicle Engine / Drive System Fault',
-    'Wheel / Brake Assembly Jam',
-    'Battery / Electrical Fault',
-  ],
-  APPLIANCES: [
-    'Appliance Power Supply / Control Fault',
-    'Heating / Cooling Element Fault',
-    'Body Damage / Loose Fixture',
-  ],
-  FURNITURE: [
-    'Furniture Structural / Mounting Damage',
-    'Leveling Pad / Drawer Channel Fault',
-  ],
-};
-
 function normalizeAssetCategory(category?: string, type?: string, id?: string): string {
   const raw = (category || '').toUpperCase();
   if (
@@ -315,7 +263,7 @@ function ScannedAssetWorkspace({
   // Breakdown Form Draft State (lazily restored from sessionStorage)
   const draftKey = `scan-breakdown:${companySlug}:${machineId}`;
   const [faultType, setFaultType] = useState<string>(
-    () => readBreakdownDraft(draftKey).faultType || 'Skipping Stitches / Looper Timing Misalignment'
+    () => readBreakdownDraft(draftKey).faultType || ''
   );
   const [urgency, setUrgency] = useState<RepairUrgency>(
     () => readBreakdownDraft(draftKey).urgency || 'CRITICAL'
@@ -385,12 +333,6 @@ function ScannedAssetWorkspace({
         setTargetLine(found.currentLine || 'Line 01');
         setTargetStation(found.stationNo || 'Station 01');
 
-        const cat = normalizeAssetCategory(found.category, found.type, found.id);
-        const catFaults = FAULT_OPTIONS_BY_CATEGORY[cat] || FAULT_OPTIONS_BY_CATEGORY.MACHINE;
-        setFaultType((prev) =>
-          prev === 'Skipping Stitches / Looper Timing Misalignment' ? catFaults[0] : prev
-        );
-
         if (Array.isArray(data.ppmSchedules)) setPpmList(data.ppmSchedules);
         if (Array.isArray(data.technicians)) setRegisteredTechs(data.technicians);
         if (data.pendingUnitRelocation) setPendingUnitRelocation(data.pendingUnitRelocation);
@@ -424,11 +366,6 @@ function ScannedAssetWorkspace({
     });
     return () => unsub();
   }, [user, machineId]);
-
-  const faultOptions = useMemo(() => {
-    const cat = normalizeAssetCategory(machine?.category, machine?.type, machine?.id);
-    return FAULT_OPTIONS_BY_CATEGORY[cat] || FAULT_OPTIONS_BY_CATEGORY.MACHINE;
-  }, [machine?.category, machine?.type, machine?.id]);
 
   // Sort technicians: matching department/trade and machine's unit first, then group by unit
   const groupedTechnicians = useMemo(() => {
@@ -587,6 +524,7 @@ function ScannedAssetWorkspace({
       setMachine((prev) => (prev ? { ...prev, status: 'BREAKDOWN' } : prev));
       setGuestTicketId(result.ticketId || 'BOOKED');
       if (typeof window !== 'undefined') sessionStorage.removeItem(draftKey);
+      setFaultType('');
       setFaultNotes('');
       showToast(`Breakdown #${result.ticketId} submitted`, 'success');
     } catch (err) {
@@ -1132,54 +1070,18 @@ function ScannedAssetWorkspace({
                 )}
 
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label htmlFor="scan-fault-type-input" className="font-bold text-slate-700 uppercase block">
-                      Fault Type *
-                    </label>
-                    {faultType && (
-                      <button
-                        type="button"
-                        onClick={() => setFaultType('')}
-                        className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
-                      >
-                        Clear &amp; type
-                      </button>
-                    )}
-                  </div>
+                  <label htmlFor="scan-fault-type-input" className="font-bold text-slate-700 uppercase block">
+                    Fault Type *
+                  </label>
                   <input
                     id="scan-fault-type-input"
                     type="text"
                     required
-                    list="scan-fault-options"
                     value={faultType}
                     onChange={(e) => setFaultType(e.target.value)}
-                    placeholder="Type fault type or choose a quick suggestion below..."
+                    placeholder="Enter fault type (e.g. Skipping stitches, Oil leak, Motor noise)..."
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 focus:bg-white transition"
                   />
-                  <datalist id="scan-fault-options">
-                    {faultOptions.map((opt) => (
-                      <option key={opt} value={opt} />
-                    ))}
-                  </datalist>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {faultOptions.map((opt) => {
-                      const active = faultType.trim() === opt;
-                      return (
-                        <button
-                          key={opt}
-                          type="button"
-                          onClick={() => setFaultType(opt)}
-                          className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition cursor-pointer ${
-                            active
-                              ? 'bg-rose-50 text-rose-800 border-rose-300'
-                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {opt}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
                 <div className="space-y-1.5">
