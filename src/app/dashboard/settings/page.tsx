@@ -212,22 +212,22 @@ const STANDARD_USER_ROLE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'STAFF', label: 'Staff' },
 ];
 
-const BUILTIN_DEPARTMENT_NAMES = [
-  'EDP',
-  'Electrical Utilities',
-  'Sewing Floor',
-  'Maintenance Workshop',
-  'Cutting Department',
-  'Finishing & Pressing',
-  'Embroidery & Printing',
-  'Quality & Packing',
-  'Warehouse & Storage',
-  'Tool Crib & Central Stores',
-  'Central Utilities & Plant',
-  'Administration',
-  'Executive Directorate',
-  'Scrap Bay',
-];
+const AUTO_SEEDED_DEPT_IDS = new Set([
+  'dept-edp',
+  'dept-electrical-utilities',
+  'dept-sewing-floor',
+  'dept-maintenance-workshop',
+  'dept-cutting',
+  'dept-finishing',
+  'dept-embroidery',
+  'dept-qa-packing',
+  'dept-warehouse',
+  'dept-stores',
+  'dept-central-utilities',
+  'dept-administration',
+  'dept-executive',
+  'dept-scrap',
+]);
 
 function UserRoleSelectOptions({ currentValue }: { currentValue?: string }) {
   const hasCurrent =
@@ -281,17 +281,17 @@ function getDefaultsForRoleAndDepartment(
     case 'EDP':
       return { title: 'EDP & Appliances Staff', department: 'EDP', assignedCategories: ['APPLIANCES'] };
     case 'MANAGER': {
-      const targetDept = deptClean && !['ADMIN', 'CEO', 'MANAGER', 'STAFF'].includes(deptClean.toUpperCase()) ? deptClean : 'EDP';
+      const targetDept = deptClean && !['ADMIN', 'CEO', 'MANAGER', 'STAFF'].includes(deptClean.toUpperCase()) ? deptClean : '';
       return {
-        title: `${targetDept} Manager`,
+        title: targetDept ? `${targetDept} Manager` : 'Department Manager',
         department: targetDept,
         assignedCategories: inferCatFromDept(targetDept.toLowerCase(), ['ALL']),
       };
     }
     case 'STAFF': {
-      const targetDept = deptClean && !['ADMIN', 'CEO', 'MANAGER', 'STAFF'].includes(deptClean.toUpperCase()) ? deptClean : 'EDP';
+      const targetDept = deptClean && !['ADMIN', 'CEO', 'MANAGER', 'STAFF'].includes(deptClean.toUpperCase()) ? deptClean : '';
       return {
-        title: `${targetDept} Staff`,
+        title: targetDept ? `${targetDept} Staff` : 'Department Staff',
         department: targetDept,
         assignedCategories: inferCatFromDept(targetDept.toLowerCase(), ['ALL']),
       };
@@ -325,47 +325,8 @@ export interface DepartmentItem {
   kpi3Weight: number;
 }
 
-function buildDefaultDepartment(
-  id: string,
-  name: string,
-  badge: string,
-  description: string
-): DepartmentItem {
-  return {
-    id,
-    name,
-    badge,
-    description,
-    userCount: 0,
-    kpi1Name: 'Stage on time',
-    kpi1Type: 'auto - on time',
-    kpi1Weight: 40,
-    kpi2Name: 'Stage completion',
-    kpi2Type: 'auto - completion',
-    kpi2Weight: 30,
-    kpi3Name: 'Quality of work',
-    kpi3Type: 'manual',
-    kpi3Weight: 30,
-  };
-}
-
-// All plant departments visible across Departments tab & User assignment
-const INITIAL_DEPARTMENTS: DepartmentItem[] = [
-  buildDefaultDepartment('dept-edp', 'EDP', 'APPLIANCES', 'IT & Office Appliances maintenance (Laptops, TVs, Printers & Peripherals)'),
-  buildDefaultDepartment('dept-electrical-utilities', 'Electrical Utilities', 'ELECTRICIANS', 'Electrical Utilities & Power Services managed by Electricians (ACs, Lighting, Fans, CCTV)'),
-  buildDefaultDepartment('dept-sewing-floor', 'Sewing Floor', 'PRODUCTION', 'Production assembly lines 01–08, lockstitch, overlock & workstations'),
-  buildDefaultDepartment('dept-maintenance-workshop', 'Maintenance Workshop', 'MECHANICS', 'Mechanical repairs, preventive maintenance & workshop tool bay'),
-  buildDefaultDepartment('dept-cutting', 'Cutting Department', 'CUTTING', 'Automated spreading tables, band knife cutters & fusing presses'),
-  buildDefaultDepartment('dept-finishing', 'Finishing & Pressing', 'FINISHING', 'Steam pressing decks, ironing tables & garment finishing lines'),
-  buildDefaultDepartment('dept-embroidery', 'Embroidery & Printing', 'EMBROIDERY', 'Multi-head computerized embroidery, heat press & screen printing'),
-  buildDefaultDepartment('dept-qa-packing', 'Quality & Packing', 'QA & PACK', 'Inspection canopies, needle detectors & carton packing bays'),
-  buildDefaultDepartment('dept-warehouse', 'Warehouse & Storage', 'LOGISTICS', 'Raw material racks, dispatch handling & vehicle fleet'),
-  buildDefaultDepartment('dept-stores', 'Tool Crib & Central Stores', 'STORES', 'Spare parts inventory, consumables & tool custody'),
-  buildDefaultDepartment('dept-central-utilities', 'Central Utilities & Plant', 'PLANT', 'Air compressors, boilers, gensets & water treatment'),
-  buildDefaultDepartment('dept-administration', 'Administration', 'ADMIN', 'Factory operations, asset management, audits & governance'),
-  buildDefaultDepartment('dept-executive', 'Executive Directorate', 'EXECUTIVE', 'Managing director & executive approvals'),
-  buildDefaultDepartment('dept-scrap', 'Scrap Bay', 'SALVAGE', 'Decommissioned equipment, parts harvesting & recycling bay'),
-];
+// Show only departments added by the user in the Departments tab
+const INITIAL_DEPARTMENTS: DepartmentItem[] = [];
 
 
 export type SettingsTab = 'DEPARTMENTS' | 'UNITS' | 'USERS' | 'KPI' | 'TELEGRAM';
@@ -610,23 +571,20 @@ function SettingsContent() {
     }
   };
 
-  // Departments State (seeded with all plant departments)
+  // Departments State (only shows user-added departments)
   const [departments, setDepartments] = useState<DepartmentItem[]>(() => {
     if (typeof window !== 'undefined') {
       try {
         const saved = tenantPreferences.getItem('cmms_settings_departments');
         const parsed: DepartmentItem[] = saved ? JSON.parse(saved) : [];
-        const hasAllDeptsSeed = tenantPreferences.getItem('cmms_settings_dept_all_v2');
-        if (!hasAllDeptsSeed) {
-          const merged = [...parsed];
-          for (const seed of INITIAL_DEPARTMENTS) {
-            if (!merged.some((d) => textValue(d.name).trim().toLowerCase() === seed.name.toLowerCase())) {
-              merged.push(seed);
-            }
-          }
-          tenantPreferences.setItem('cmms_settings_departments', JSON.stringify(merged));
-          tenantPreferences.setItem('cmms_settings_dept_all_v2', 'true');
-          return merged;
+        const hasUserOnlyCleanup = tenantPreferences.getItem('cmms_settings_dept_user_only_v3');
+        if (!hasUserOnlyCleanup) {
+          const userAddedOnly = Array.isArray(parsed)
+            ? parsed.filter((d) => !AUTO_SEEDED_DEPT_IDS.has(d.id))
+            : [];
+          tenantPreferences.setItem('cmms_settings_departments', JSON.stringify(userAddedOnly));
+          tenantPreferences.setItem('cmms_settings_dept_user_only_v3', 'true');
+          return userAddedOnly;
         }
         if (Array.isArray(parsed)) return parsed;
       } catch {
@@ -857,22 +815,72 @@ function SettingsContent() {
     fetchUsers();
   }, []);
 
+  // Load persisted departments from MongoDB and sync any local-only user-added departments
+  useEffect(() => {
+    if (!currentUser) return;
+    let active = true;
+    async function syncDepartments() {
+      try {
+        const res = await fetch('/api/departments', { credentials: 'include', cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!active || !Array.isArray(data?.departments)) return;
+        const remoteList: DepartmentItem[] = data.departments;
+        if (remoteList.length > 0) {
+          saveDepartments(remoteList);
+          return;
+        }
+        const savedRaw = tenantPreferences.getItem('cmms_settings_departments');
+        const localList: DepartmentItem[] = savedRaw ? JSON.parse(savedRaw) : [];
+        const userAddedLocal = Array.isArray(localList)
+          ? localList.filter((d) => !AUTO_SEEDED_DEPT_IDS.has(d.id))
+          : [];
+        if (userAddedLocal.length > 0) {
+          saveDepartments(userAddedLocal);
+          await Promise.all(
+            userAddedLocal.map((dept) =>
+              fetch('/api/departments', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(dept),
+              }).catch(() => null)
+            )
+          );
+        }
+      } catch {
+        // Keep local cache when offline
+      }
+    }
+    syncDepartments();
+    return () => {
+      active = false;
+    };
+  }, [currentUser]);
+
+  const resolvedNewDepartment = useMemo(() => {
+    if (newDepartment && departments.some((d) => d.name === newDepartment)) {
+      return newDepartment;
+    }
+    return departments[0]?.name || newDepartment || '';
+  }, [newDepartment, departments]);
+
   // Handle role change in Add User Form
   const handleRoleChange = (role: UserRole) => {
     setNewRole(role);
-    if (isMechanicRole(role, newDepartment, '')) {
+    const activeDept = resolvedNewDepartment || newDepartment;
+    if (isMechanicRole(role, activeDept, '')) {
       if ((!newUnit || newUnit === 'All Units') && factoryUnits.length > 0) {
         setNewUnit(factoryUnits[0].code);
       }
     }
-    const defaults = getDefaultsForRoleAndDepartment(role, newDepartment);
+    const defaults = getDefaultsForRoleAndDepartment(role, activeDept);
     setNewTitle(defaults.title);
     setNewDepartment(defaults.department);
     setNewAssignedCategories(defaults.assignedCategories);
   };
 
   // ─── Department Handlers ───
-  const handleCreateDepartment = (e: React.FormEvent) => {
+  const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newDeptName.trim()) {
       showToast('Department name is required', 'error');
@@ -895,6 +903,12 @@ function SettingsContent() {
     };
     const updated = [created, ...departments];
     saveDepartments(updated);
+    setNewDepartment(created.name);
+    fetch('/api/departments', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(created),
+    }).catch(() => {});
     showToast(`Department "${created.name}" created successfully!`, 'success');
     setIsAddDeptModalOpen(false);
     setNewDeptName('');
@@ -911,6 +925,11 @@ function SettingsContent() {
     }
     const updated = departments.map((d) => (d.id === editingDept.id ? editingDept : d));
     saveDepartments(updated);
+    fetch('/api/departments', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(editingDept),
+    }).catch(() => {});
     showToast(`Department "${editingDept.name}" updated!`, 'success');
     setEditingDept(null);
   };
@@ -921,6 +940,7 @@ function SettingsContent() {
     if (window.confirm(`Are you sure you want to remove department "${target.name}"?`)) {
       const updated = departments.filter((d) => d.id !== id);
       saveDepartments(updated);
+      fetch(`/api/departments?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
       showToast(`Department "${target.name}" removed`, 'success');
     }
   };
@@ -1187,7 +1207,8 @@ function SettingsContent() {
       return;
     }
 
-    const isMech = isMechanicRole(newRole, newDepartment, newTitle);
+    const activeDept = resolvedNewDepartment || newDepartment;
+    const isMech = isMechanicRole(newRole, activeDept, newTitle);
     if (isMech) {
       if (!newUnit || newUnit === 'All Units') {
         showToast('Please select a specific plant unit for the mechanic', 'error');
@@ -1210,7 +1231,7 @@ function SettingsContent() {
           username: newUsername.trim().toLowerCase(),
           role: newRole,
           title: newTitle.trim(),
-          department: newDepartment.trim(),
+          department: activeDept.trim(),
           phone: newPhone.trim(),
           employeeId: newEmployeeId.trim(),
           password: newPassword.trim(),
@@ -1623,10 +1644,15 @@ function SettingsContent() {
             <button
               onClick={() => {
                 const initRole: UserRole = 'MANAGER';
-                handleRoleChange(initRole);
+                const initDept = departments[0]?.name || '';
+                setNewRole(initRole);
+                setNewDepartment(initDept);
+                const defaults = getDefaultsForRoleAndDepartment(initRole, initDept);
+                setNewTitle(defaults.title);
+                setNewAssignedCategories(defaults.assignedCategories);
                 setNewZones([]);
                 setIsNewZoneDropdownOpen(false);
-                if (isMechanicRole(initRole, departments[0]?.name || 'EDP', '') && factoryUnits.length > 0) {
+                if (isMechanicRole(initRole, initDept, '') && factoryUnits.length > 0) {
                   setNewUnit(factoryUnits[0].code);
                 }
                 setIsAddUserModalOpen(true);
@@ -2405,15 +2431,15 @@ function SettingsContent() {
                   <option value="MANAGER">Manager</option>
                   <option value="STAFF">Staff</option>
                 </optgroup>
-                <optgroup label="Departments">
-                  {Array.from(
-                    new Set([...departments.map((d) => d.name), ...BUILTIN_DEPARTMENT_NAMES])
-                  ).map((dName) => (
-                    <option key={dName} value={dName}>
-                      {dName}
-                    </option>
-                  ))}
-                </optgroup>
+                {departments.length > 0 && (
+                  <optgroup label="Departments">
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
 
               </select>
 
@@ -3671,7 +3697,8 @@ function SettingsContent() {
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Department *</label>
                   <select
-                    value={newDepartment}
+                    required={departments.length > 0}
+                    value={resolvedNewDepartment}
                     onChange={(e) => {
                       const deptVal = e.target.value;
                       setNewDepartment(deptVal);
@@ -3681,14 +3708,18 @@ function SettingsContent() {
                     }}
                     className="w-full px-3 py-2 mb-3 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
-                    {Array.from(new Set([...departments.map((d) => d.name), ...BUILTIN_DEPARTMENT_NAMES, ...(newDepartment ? [newDepartment] : [])])).map((dName) => (
-                      <option key={dName} value={dName}>
-                        {dName}
-                      </option>
-                    ))}
+                    {departments.length === 0 ? (
+                      <option value="">-- Add a department in Departments tab first --</option>
+                    ) : (
+                      departments.map((d) => (
+                        <option key={d.id} value={d.name}>
+                          {d.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Assigned Plant Unit {isMechanicRole(newRole, newDepartment, newTitle) ? <span className="text-emerald-600 font-black">*</span> : null}
+                    Assigned Plant Unit {isMechanicRole(newRole, resolvedNewDepartment, newTitle) ? <span className="text-emerald-600 font-black">*</span> : null}
                   </label>
                   <select
                     value={newUnit}
@@ -4019,11 +4050,18 @@ function SettingsContent() {
                   }}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                 >
-                  {Array.from(new Set([...departments.map((d) => d.name), ...BUILTIN_DEPARTMENT_NAMES, ...(editDepartment ? [editDepartment] : [])])).map((dName) => (
-                    <option key={dName} value={dName}>
-                      {dName}
+                  {departments.length === 0 && !editDepartment && (
+                    <option value="">-- Add a department in Departments tab first --</option>
+                  )}
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.name}>
+                      {d.name}
                     </option>
                   ))}
+                  {editDepartment &&
+                    !departments.some((d) => textValue(d.name).trim().toLowerCase() === textValue(editDepartment).trim().toLowerCase()) && (
+                      <option value={editDepartment}>{editDepartment}</option>
+                    )}
                 </select>
               </div>
 
