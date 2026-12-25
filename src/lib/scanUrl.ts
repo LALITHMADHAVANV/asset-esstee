@@ -4,6 +4,7 @@ export interface ParsedAssetScan {
   id: string;
   company: string;
   href: string;
+  kind?: 'asset' | 'complaint';
 }
 
 function decodeOnce(raw: string): string {
@@ -20,12 +21,26 @@ function buildScanHref(id: string, company: string): string {
     : `/scan/${encodeURIComponent(id)}`;
 }
 
+function buildComplaintHref(company: string): string {
+  return company
+    ? `/${encodeURIComponent(company)}/complaint`
+    : '/complaint';
+}
+
 export function assetScanUrl(origin: string, id: string, company?: string): string {
   const slug = canonicalCompanySlug(
     company || (typeof window !== 'undefined' ? localStorage.getItem('cmms_active_company') : '')
   );
   if (!slug) throw new Error('Sign in before generating company asset QR codes.');
   return `${origin}/${slug}/scan/${encodeURIComponent(id)}`;
+}
+
+export function commonComplaintUrl(origin: string, company?: string): string {
+  const slug = canonicalCompanySlug(
+    company || (typeof window !== 'undefined' ? localStorage.getItem('cmms_active_company') : '')
+  );
+  if (!slug) throw new Error('Sign in before generating company complaint QR codes.');
+  return `${origin}/${slug}/complaint`;
 }
 
 export function parseAssetScan(
@@ -43,19 +58,31 @@ export function parseAssetScan(
   const parsePathAndSearch = (pathname: string, search: string): ParsedAssetScan | null => {
     const params = new URLSearchParams(search);
     const queryCompany = params.get('company');
+
+    const complaintMatch = pathname.match(/^(?:\/([^/]+))?\/complaint\/?$/i);
+    if (complaintMatch) {
+      const company = canonicalCompanySlug(queryCompany || complaintMatch[1] || activeCompany);
+      return {
+        id: 'COMMON_COMPLAINT',
+        company,
+        href: buildComplaintHref(company),
+        kind: 'complaint',
+      };
+    }
+
     const pathMatch = pathname.match(/^(?:\/([^/]+))?\/scan\/([^/]+)\/?$/i);
 
     if (pathMatch) {
       const id = decodeOnce(pathMatch[2]);
       if (!id) return null;
       const company = canonicalCompanySlug(queryCompany || pathMatch[1] || activeCompany);
-      return { id, company, href: buildScanHref(id, company) };
+      return { id, company, href: buildScanHref(id, company), kind: 'asset' };
     }
 
     const queryId = (params.get('id') || '').trim();
     if (queryId) {
       const company = canonicalCompanySlug(queryCompany || activeCompany);
-      return { id: queryId, company, href: buildScanHref(queryId, company) };
+      return { id: queryId, company, href: buildScanHref(queryId, company), kind: 'asset' };
     }
 
     return null;
@@ -75,6 +102,7 @@ export function parseAssetScan(
     trimmed.startsWith('/') ||
     trimmed.startsWith('?') ||
     /\/scan\//i.test(trimmed) ||
+    /\/complaint\b/i.test(trimmed) ||
     /(?:^|[?&])id=/i.test(trimmed)
   ) {
     const withoutHash = trimmed.split('#')[0];
@@ -92,5 +120,6 @@ export function parseAssetScan(
     id: rawId,
     company: activeCompany,
     href: buildScanHref(rawId, activeCompany),
+    kind: 'asset',
   };
 }

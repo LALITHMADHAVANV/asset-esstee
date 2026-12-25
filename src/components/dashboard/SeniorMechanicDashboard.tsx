@@ -314,6 +314,9 @@ export function SeniorMechanicDashboard({
         textValue(r.machineId).toLowerCase().includes(ticketSearch.toLowerCase()) ||
         textValue(r.line).toLowerCase().includes(ticketSearch.toLowerCase()) ||
         (r.attendedBy && textValue(r.attendedBy).toLowerCase().includes(ticketSearch.toLowerCase())) ||
+        (r.targetDepartment && textValue(r.targetDepartment).toLowerCase().includes(ticketSearch.toLowerCase())) ||
+        (r.department && textValue(r.department).toLowerCase().includes(ticketSearch.toLowerCase())) ||
+        (r.assignedToManager && textValue(r.assignedToManager).toLowerCase().includes(ticketSearch.toLowerCase())) ||
         textValue(r.faultCategory).toLowerCase().includes(ticketSearch.toLowerCase());
 
       if (!searchMatch) return false;
@@ -1012,6 +1015,12 @@ export function SeniorMechanicDashboard({
                           <td className="py-2 px-3 max-w-[200px] border-r border-b border-slate-200">
                             <div className="font-semibold text-slate-800 truncate">{t.faultCategory}</div>
                             <div className="text-[11px] text-slate-500 truncate">{t.faultDetails}</div>
+                            {(t.targetDepartment || t.department || t.assignedToManager) && (
+                              <div className="text-[10px] font-bold text-indigo-700 truncate mt-0.5">
+                                {t.targetDepartment || t.department ? `Dept: ${t.targetDepartment || t.department}` : ''}
+                                {t.assignedToManager ? ` • Mgr: ${t.assignedToManager}` : ''}
+                              </div>
+                            )}
                           </td>
 
                           {/* Assigned Mechanic */}

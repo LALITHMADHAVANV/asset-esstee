@@ -232,6 +232,9 @@ export interface RepairTicket {
   machineType: string;
   assetCategory?: AssetCategory;
   assetCategoryLabel?: string;
+  department?: string;
+  targetDepartment?: string;
+  assignedToManager?: string | null;
   line: string;
   unit?: string;
   reportedAt: string; // ISO date string

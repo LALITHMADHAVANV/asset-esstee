@@ -73,7 +73,14 @@ import {
 import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
 import { normalizeRole } from '@/lib/constants/roles';
 
-import { resolveWorkTrade, resolveUserTrade, getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
+import {
+  resolveWorkTrade,
+  resolveUserTrade,
+  getUserAllowedCategories,
+  isCategoryAllowedForUser,
+  isRepairExplicitlyTargetedToUser,
+  isRepairTargetedToOtherDepartment,
+} from '@/lib/constants/departments';
 import { isDepartmentManagerRole, isDepartmentStaffRole } from '@/lib/constants/roles';
 
 // Available factory technicians with assigned plant units for smart unit-targeted dispatch
@@ -300,22 +307,28 @@ export default function NotificationsPage() {
       // Scoped Unit of the broken machine
       const machineUnit = rep.unit || matchingMachine?.unit || (rep as any).unit || 'UNIT - 1';
 
+      const explicitDept = textValue(rep.targetDepartment || rep.department).trim();
+
       // Trade determination (EDP for Appliances, Electrician for Electrical Utilities, Mechanic for Machinery)
       const targetTrade = resolveWorkTrade({
         machine: matchingMachine,
         category: rep.assetCategory || matchingMachine?.category,
         machineType: rep.machineType || matchingMachine?.type,
         machineId: rep.machineId,
-        department: matchingMachine?.department,
+        department: explicitDept || matchingMachine?.department,
         faultCategory: rep.faultCategory,
         faultDetails: rep.faultDetails,
       });
-      const targetRoles: UserRole[] =
+      const baseTargetRoles: UserRole[] =
         targetTrade === 'EDP'
           ? ['EDP_STAFF', 'EDP_MANAGER', 'EDP', 'STAFF', 'MANAGER', 'ADMIN', 'ASSET_MANAGER']
           : targetTrade === 'ELECTRICIAN'
-            ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'ADMIN', 'ASSET_MANAGER']
+            ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'MANAGER', 'STAFF', 'ADMIN', 'ASSET_MANAGER']
             : ['MECHANIC', 'SENIOR_MECHANIC', 'MANAGER', 'STAFF', 'ADMIN', 'ASSET_MANAGER'];
+      const targetRoles: UserRole[] = explicitDept
+        ? Array.from(new Set<UserRole>([...baseTargetRoles, 'MANAGER', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN', 'EDP_MANAGER']))
+        : baseTargetRoles;
+      const deptSuffix = explicitDept ? ` [Dept: ${explicitDept}${rep.assignedToManager ? ` • Mgr: ${rep.assignedToManager}` : ''}]` : '';
 
       if (isOver5Mins) {
         list.push({
@@ -323,7 +336,7 @@ export default function NotificationsPage() {
           category: 'UNATTENDED_5M',
           severity: 'CRITICAL',
           title: `🚨 SLA Breach: Breakdown Unattended for > 5 Minutes`,
-          message: `${rep.machineId} on ${line} (${stationNo}) has been waiting unattended for ${elapsedMin}m ${elapsedSec % 60}s. Fault: ${rep.faultCategory || rep.faultDetails}`,
+          message: `${rep.machineId} on ${line} (${stationNo}) has been waiting unattended for ${elapsedMin}m ${elapsedSec % 60}s. Fault: ${rep.faultCategory || rep.faultDetails}${deptSuffix}`,
           timestamp: rep.reportedAt || new Date().toISOString(),
           machineId: rep.machineId,
           machineName,
@@ -348,7 +361,7 @@ export default function NotificationsPage() {
           title: isCriticalUrgency
             ? `🔥 Critical Breakdown Warning: ${rep.machineId}`
             : `⚠️ Breakdown Ticket Active: ${rep.machineId}`,
-          message: `${line} (${stationNo}): ${rep.faultCategory || 'Defect'} - ${rep.faultDetails}. Attended by: ${rep.attendedBy || 'Awaiting assignment'}.`,
+          message: `${line} (${stationNo}): ${rep.faultCategory || 'Defect'} - ${rep.faultDetails}. Attended by: ${rep.attendedBy || 'Awaiting assignment'}.${deptSuffix}`,
           timestamp: rep.reportedAt || new Date().toISOString(),
           machineId: rep.machineId,
           machineName,
@@ -544,6 +557,16 @@ export default function NotificationsPage() {
     // MY_ROLE auto-scoping based on logged-in user
     if (scope === 'MY_ROLE') {
       if (isAdmin) return true; // Admins and Asset Managers see plant-wide alerts by default
+      if (item.rawRepair && isRepairExplicitlyTargetedToUser(item.rawRepair, user)) {
+        return true;
+      }
+      if (
+        item.rawRepair &&
+        (isDepartmentManagerRole(currentRole) || isDepartmentStaffRole(currentRole)) &&
+        isRepairTargetedToOtherDepartment(item.rawRepair, user)
+      ) {
+        return false;
+      }
       const assignedLower = textValue(item.rawPpm?.assignedTo).trim().toLowerCase();
       const userFull = textValue(user?.name).trim().toLowerCase();
       const userHandle = textValue(user?.username).trim().toLowerCase();

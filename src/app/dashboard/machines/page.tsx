@@ -47,6 +47,7 @@ import {
   DynamicFactoryUnit,
 } from '@/lib/constants/units';
 import { ScanModal } from '@/components/scan/ScanModal';
+import { CommonComplaintQrModal } from '@/components/scan/CommonComplaintQrModal';
 import { PrintableAssetDocumentModal } from '@/components/print/PrintableAssetDocumentModal';
 import {
   ASSET_CATEGORIES,
@@ -63,6 +64,7 @@ export default function MachinesPage() {
   const { user, role } = useAuth();
   const isAdmin = isUserAdmin(role);
   const [machines, setMachines] = useState<Machine[]>([]);
+  const [isComplaintQrOpen, setIsComplaintQrOpen] = useState(false);
 
   // Asset Form State
   const allowedAssetCategories = useMemo(
@@ -728,6 +730,14 @@ export default function MachinesPage() {
             </span>
           )}
           {["ADMIN", "ASSET_MANAGER"].includes(String(user?.role || role).toUpperCase()) && <AssetImportButton category={effectiveCategory} />}
+          <button
+            type="button"
+            onClick={() => setIsComplaintQrOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition cursor-pointer"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span>Common Complaint QR</span>
+          </button>
           <button
             type="button"
             onClick={() => setIsAssetPickerOpen(true)}
@@ -1435,6 +1445,11 @@ export default function MachinesPage() {
             prev.map((m) => (m.id === updated.id || m.id === editingMachine?.id ? updated : m))
           );
         }}
+      />
+
+      <CommonComplaintQrModal
+        isOpen={isComplaintQrOpen}
+        onClose={() => setIsComplaintQrOpen(false)}
       />
     </div>
   );

@@ -23,8 +23,15 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
-import { canAccessRoute, isDepartmentStaffRole, normalizeRole } from '@/lib/constants/roles';
-import { resolveWorkTrade, resolveUserTrade, isCategoryAllowedForUser, getUserAllowedCategories } from '@/lib/constants/departments';
+import { canAccessRoute, isDepartmentManagerRole, isDepartmentStaffRole, normalizeRole } from '@/lib/constants/roles';
+import {
+  resolveWorkTrade,
+  resolveUserTrade,
+  isCategoryAllowedForUser,
+  getUserAllowedCategories,
+  isRepairExplicitlyTargetedToUser,
+  isRepairTargetedToOtherDepartment,
+} from '@/lib/constants/departments';
 import {
   getFactoryUnitsFromSettings,
   isUserAdmin,
@@ -334,23 +341,32 @@ export function WorkspaceHeader() {
       if (r.status === 'COMPLETED' || r.status === 'REJECTED') return;
       const m = machines.find((x) => x.id === r.machineId);
       if (!isAll && !matchesUnit(r.unit || m?.unit, activeUnit)) return;
+
+      const explicitlyTargeted = isRepairExplicitlyTargetedToUser(r, user);
+      const targetedOtherDept =
+        (isDepartmentManagerRole(currentRole) || isDepartmentStaffRole(currentRole)) &&
+        isRepairTargetedToOtherDepartment(r, user);
+      if (targetedOtherDept) return;
+
       if (
+        !explicitlyTargeted &&
         hasCategoryScope &&
         !isCategoryAllowedForUser(user, m || { category: r.assetCategory, type: r.machineType, id: r.machineId })
       ) {
         return;
       }
+      const explicitDept = textValue(r.targetDepartment || r.department).trim();
       const workTrade = resolveWorkTrade({
         machine: m,
         category: r.assetCategory || m?.category,
         machineType: r.machineType || m?.type,
         machineId: r.machineId,
-        department: m?.department,
+        department: explicitDept || m?.department,
         faultCategory: r.faultCategory,
         faultDetails: r.faultDetails,
       });
       const userTrade = resolveUserTrade(user?.role, user?.department);
-      if (isDepartmentStaffRole(currentRole) && workTrade !== userTrade) {
+      if (!explicitlyTargeted && isDepartmentStaffRole(currentRole) && workTrade !== userTrade) {
         return;
       }
       const id = `rep-${r.id}`;
@@ -358,7 +374,7 @@ export function WorkspaceHeader() {
         id,
         kind: 'BREAKDOWN',
         title: `Active Breakdown: ${r.machineId} (${r.line})`,
-        subtitle: `${r.faultCategory} • ${r.attendedBy || 'Unassigned'}`,
+        subtitle: `${r.faultCategory} • ${explicitDept ? `Dept: ${explicitDept} • ` : ''}${r.attendedBy || r.assignedToManager || 'Unassigned'}`,
         time: r.reportedAt ? new Date(r.reportedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '',
         unread: !readAlertIds.has(id),
       });
@@ -372,9 +388,7 @@ export function WorkspaceHeader() {
     machines,
     selectedUnit,
     canSwitchUnits,
-    user?.unit,
-    user?.name,
-    user?.username,
+    user,
     currentRole,
     companySlug,
     readAlertIds,

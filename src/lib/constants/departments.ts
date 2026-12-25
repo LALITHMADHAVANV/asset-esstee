@@ -333,3 +333,74 @@ export function formatCategoryScopeLabel(assignedCategories?: string[] | null): 
     .map((cat) => MANAGED_ASSET_CATEGORIES.find((m) => m.id === cat)?.label || cat)
     .join(', ');
 }
+
+function departmentNamesMatch(a: string, b: string): boolean {
+  const left = a.trim().toLowerCase();
+  const right = b.trim().toLowerCase();
+  if (!left || !right) return false;
+  if (left === right) return true;
+  if (left.includes('electrical') && right.includes('electrical')) return true;
+  if ((left === 'edp' || left.includes('edp')) && (right === 'edp' || right.includes('edp'))) return true;
+  return false;
+}
+
+/**
+ * Checks whether a repair ticket was explicitly routed via the Common Complaint QR
+ * (or manual department assignment) to a specific user's department or manager name.
+ */
+export function isRepairExplicitlyTargetedToUser(
+  repair: {
+    department?: string | null;
+    targetDepartment?: string | null;
+    assignedToManager?: string | null;
+    attendedBy?: string | null;
+  } | null | undefined,
+  user: {
+    name?: string | null;
+    username?: string | null;
+    department?: string | null;
+  } | null | undefined
+): boolean {
+  if (!repair || !user) return false;
+  const userName = String(user.name || '').trim().toLowerCase();
+  const userHandle = String(user.username || '').trim().toLowerCase();
+  const mgr = String(repair.assignedToManager || '').trim().toLowerCase();
+  const attendant = String(repair.attendedBy || '').trim().toLowerCase();
+
+  if (mgr && ((userName && mgr === userName) || (userHandle && mgr === userHandle))) {
+    return true;
+  }
+  if (attendant && ((userName && attendant === userName) || (userHandle && attendant === userHandle))) {
+    return true;
+  }
+
+  const ticketDept = String(repair.targetDepartment || repair.department || '').trim();
+  const userDept = String(user.department || '').trim();
+  if (ticketDept && userDept && departmentNamesMatch(ticketDept, userDept)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns true if a ticket is explicitly routed to a DIFFERENT department than this user's own department.
+ */
+export function isRepairTargetedToOtherDepartment(
+  repair: {
+    department?: string | null;
+    targetDepartment?: string | null;
+    assignedToManager?: string | null;
+  } | null | undefined,
+  user: {
+    name?: string | null;
+    username?: string | null;
+    department?: string | null;
+  } | null | undefined
+): boolean {
+  if (!repair || !user) return false;
+  const ticketDept = String(repair.targetDepartment || repair.department || '').trim();
+  const userDept = String(user.department || '').trim();
+  if (!ticketDept || !userDept) return false;
+  if (isRepairExplicitlyTargetedToUser(repair, user)) return false;
+  return !departmentNamesMatch(ticketDept, userDept);
+}

@@ -22,6 +22,7 @@ import { useToast } from '@/context/ToastContext';
 import { canonicalCompanySlug } from '@/lib/companyIdentity';
 import { parseAssetScan } from '@/lib/scanUrl';
 import { textValue } from '@/lib/textValue';
+import { CommonComplaintQrModal } from '@/components/scan/CommonComplaintQrModal';
 
 const SCANNER_REGION_ID = 'geartrack-page-qr-reader';
 
@@ -36,6 +37,7 @@ export default function ScannerPage() {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isStartingCamera, setIsStartingCamera] = useState(true);
   const [isProcessingFile, setIsProcessingFile] = useState(false);
+  const [isComplaintQrOpen, setIsComplaintQrOpen] = useState(false);
 
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -71,6 +73,13 @@ export default function ScannerPage() {
     async (rawText: string) => {
       if (navigatedRef.current) return;
       const target = parseAssetScan(rawText, resolveActiveCompany());
+      if (target?.kind === 'complaint' && target.href) {
+        navigatedRef.current = true;
+        showToast('Opening Common Complaint Portal...', 'success');
+        await stopCameraCleanly();
+        router.push(target.href);
+        return;
+      }
       if (!target?.id) {
         showToast('Enter or scan a valid Machine ID or QR code.', 'error');
         return;
@@ -239,7 +248,15 @@ export default function ScannerPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsComplaintQrOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>Common Complaint QR</span>
+            </button>
             <input
               ref={fileInputRef}
               type="file"
@@ -388,6 +405,11 @@ export default function ScannerPage() {
           </div>
         )}
       </div>
+
+      <CommonComplaintQrModal
+        isOpen={isComplaintQrOpen}
+        onClose={() => setIsComplaintQrOpen(false)}
+      />
     </div>
   );
 }

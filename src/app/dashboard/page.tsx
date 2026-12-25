@@ -13,7 +13,12 @@ import { MechanicDeskDashboard } from '@/components/dashboard/MechanicDeskDashbo
 import { StoreDashboard } from '@/components/dashboard/StoreDashboard';
 import { ExecutiveDashboard } from '@/components/dashboard/ExecutiveDashboard';
 import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
-import { getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
+import {
+  getUserAllowedCategories,
+  isCategoryAllowedForUser,
+  isRepairExplicitlyTargetedToUser,
+  isRepairTargetedToOtherDepartment,
+} from '@/lib/constants/departments';
 import { isDepartmentManagerRole, isDepartmentStaffRole, normalizeRole } from '@/lib/constants/roles';
 
 import {
@@ -130,10 +135,22 @@ export default function DashboardPage() {
 
   const scopedRepairs = useMemo(() => {
     const machineIdSet = new Set(scopedMachines.map((m) => textValue((m.id || '')).toUpperCase()));
+    const isDeptUser = isDepartmentManagerRole(activeRole) || isDepartmentStaffRole(activeRole);
     const unitFiltered =
-      (!effectiveUnit || effectiveUnit === 'All Units') && !hasCategoryRestriction
+      (!effectiveUnit || effectiveUnit === 'All Units') && !hasCategoryRestriction && !isDeptUser
         ? repairs
         : repairs.filter((r) => {
+            if (isDeptUser && isRepairTargetedToOtherDepartment(r, user)) {
+              return false;
+            }
+            const unitMatches =
+              !effectiveUnit ||
+              effectiveUnit === 'All Units' ||
+              !r.unit ||
+              matchesUnit(r.unit, effectiveUnit);
+            if (isRepairExplicitlyTargetedToUser(r, user) && unitMatches) {
+              return true;
+            }
             if (r.machineId && machineIdSet.has(textValue((r.machineId || '')).toUpperCase())) return true;
             if (hasCategoryRestriction) {
               return isCategoryAllowedForUser(user, {
@@ -142,7 +159,7 @@ export default function DashboardPage() {
                 id: r.machineId,
               });
             }
-            return !r.machineId;
+            return !r.machineId && unitMatches;
           });
 
     if (!ticketDate) return unitFiltered;
@@ -150,7 +167,7 @@ export default function DashboardPage() {
       if (!r.reportedAt) return false;
       return toIstDateKey(r.reportedAt) === ticketDate;
     });
-  }, [repairs, scopedMachines, effectiveUnit, ticketDate, hasCategoryRestriction, user]);
+  }, [repairs, scopedMachines, effectiveUnit, ticketDate, hasCategoryRestriction, activeRole, user]);
 
   const scopedPpmSchedules = useMemo(() => {
     if ((!effectiveUnit || effectiveUnit === 'All Units') && !hasCategoryRestriction) return ppmSchedules;
