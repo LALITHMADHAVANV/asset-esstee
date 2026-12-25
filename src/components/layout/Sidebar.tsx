@@ -188,19 +188,22 @@ export function Sidebar() {
             items: [
               { label: 'Admin Dashboard', href: '/dashboard', icon: TrendingUp },
               { label: 'Team Overview', href: '/dashboard/calendar', icon: LayoutGrid },
-              isAssetManager
-                ? {
-                    label: 'Process In-Charges',
-                    href: '/dashboard/mechanic-roster',
-                    icon: Activity,
-                    badge: activeInChargesCount > 0 ? activeInChargesCount : null,
-                    badgeColor: 'bg-indigo-100 text-indigo-700',
-                  }
-                : {
-                    label: 'Unit Relocation Requests',
-                    href: '/dashboard/relocation-requests',
-                    icon: ArrowRightLeft,
-                  },
+              ...(isAssetManager
+                ? [
+                    {
+                      label: 'Process In-Charges',
+                      href: '/dashboard/mechanic-roster',
+                      icon: Activity,
+                      badge: activeInChargesCount > 0 ? activeInChargesCount : null,
+                      badgeColor: 'bg-indigo-100 text-indigo-700',
+                    },
+                  ]
+                : []),
+              {
+                label: 'Unit Relocation Requests',
+                href: '/dashboard/relocation-requests',
+                icon: ArrowRightLeft,
+              },
               ...(currentRole === 'ADMIN' || currentRole === 'ASSET_MANAGER'
                 ? [{ label: 'Quotation Approvals', href: '/dashboard/quotation-approvals', icon: FileCheck2 }]
                 : []),

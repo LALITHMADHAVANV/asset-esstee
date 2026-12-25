@@ -241,7 +241,8 @@ export async function relocateMachine(
   targetLine: FloorLine,
   stationNo: string,
   reason: string = 'Line rebalancing',
-  mechanicName: string = 'Ramesh Kumar'
+  mechanicName: string = 'Ramesh Kumar',
+  targetUnit?: string
 ): Promise<void> {
   const currentMachines = getLocal<Machine[]>(STORAGE_KEYS.MACHINES, []);
   const machine = currentMachines.find((m) => m.id === machineId);
@@ -252,8 +253,10 @@ export async function relocateMachine(
   const newStation = stationNo || 'Station 01';
   const newStatus = targetLine === 'Buffer Workshop' ? 'BUFFER' : targetLine === 'Scrap Bay' ? 'SCRAP' : 'ACTIVE';
   const movedAt = new Date().toISOString();
+  const nextUnit = targetUnit && targetUnit.trim() ? targetUnit.trim() : machine.unit;
 
   const moveRecord = {
+    ...(targetUnit ? { fromUnit: machine.unit, toUnit: nextUnit } : {}),
     fromLine: oldLine,
     fromStation: oldStation,
     toLine: targetLine,
@@ -267,6 +270,8 @@ export async function relocateMachine(
     m.id === machineId
       ? {
         ...m,
+        ...(nextUnit ? { unit: nextUnit } : {}),
+        ...(targetUnit ? { previousUnit: machine.unit } : {}),
         currentLine: targetLine,
         area: targetLine,
         department: targetLine.includes('Line') ? 'Sewing Floor' : (targetLine as any),
@@ -315,6 +320,8 @@ export async function relocateMachine(
       body: JSON.stringify({
         id: machineId,
         updates: {
+          ...(nextUnit ? { unit: nextUnit } : {}),
+          ...(targetUnit ? { previousUnit: machine.unit } : {}),
           currentLine: targetLine,
           area: targetLine,
           department: targetLine.includes('Line') ? 'Sewing Floor' : (targetLine as any),

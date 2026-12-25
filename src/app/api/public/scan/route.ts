@@ -3,9 +3,12 @@ import { NextResponse, after } from 'next/server';
 import { getDatabase, TenantError } from '@/lib/mongodb';
 import { Machine, PPMSchedule, RepairTicket, FloorLine, MachineStatus } from '@/types/cmms';
 import { isTechnicalRole } from '@/lib/constants/roles';
-import { FACTORY_UNITS, matchesUnit } from '@/lib/constants/units';
 import { sendTelegramAlert } from '@/lib/services/telegramService';
-import { notifyBreakdownPush, notifyUnitRelocationPush } from '@/lib/services/pushNotificationService';
+import { notifyBreakdownPush } from '@/lib/services/pushNotificationService';
+import {
+  createUnitRelocationRequest,
+  dispatchUnitRelocationPush,
+} from '@/lib/services/relocationRequestService';
 import { ensureMechanicCallLoopForTicket } from '@/lib/services/mechanicCallService';
 
 export const dynamic = 'force-dynamic';
@@ -168,7 +171,7 @@ async function reportBreakdown(
     severity: ticket.urgency === 'CRITICAL' ? 'CRITICAL' : 'HIGH',
     assignedTo: verifiedAssignee || undefined,
     timestamp: nowIso,
-  }).catch(() => {});
+  }).catch(() => { });
 
   after(async () => {
     await notifyBreakdownPush({
@@ -196,12 +199,12 @@ async function recordPreventiveMaintenance(
   const existingSchedule = requestedId
     ? await db.collection<PPMSchedule>('ppm_schedules').findOne({ id: requestedId }, { projection: { _id: 0 } })
     : await db.collection<PPMSchedule>('ppm_schedules').findOne(
-        {
-          machineId: { $regex: escapedExactRegex(machine.id) },
-          status: { $ne: 'COMPLETED' },
-        },
-        { projection: { _id: 0 } }
-      );
+      {
+        machineId: { $regex: escapedExactRegex(machine.id) },
+        status: { $ne: 'COMPLETED' },
+      },
+      { projection: { _id: 0 } }
+    );
 
   const frequency = (body.frequency || existingSchedule?.frequency || 'Monthly') as PPMSchedule['frequency'];
   const intervalDays =
@@ -221,8 +224,8 @@ async function recordPreventiveMaintenance(
     typeof body.durationMinutes === 'number' && Number.isFinite(body.durationMinutes) && body.durationMinutes > 0
       ? Math.round(body.durationMinutes)
       : existingSchedule?.startedAt
-      ? Math.max(1, Math.round((Date.now() - new Date(existingSchedule.startedAt).getTime()) / 60000))
-      : 30;
+        ? Math.max(1, Math.round((Date.now() - new Date(existingSchedule.startedAt).getTime()) / 60000))
+        : 30;
 
   await db.collection('ppm_schedules').updateOne(
     { id: scheduleId },
@@ -283,75 +286,19 @@ async function requestUnitRelocation(
   body: Record<string, unknown>,
   nowIso: string
 ) {
-  const targetUnit = String(body.targetUnit || '').trim();
-  if (!targetUnit) {
-    throw new TenantError('Destination unit is required', 400, 'TARGET_UNIT_REQUIRED');
-  }
-
-  const [machineUnits, userUnits] = await Promise.all([
-    db.collection('machines').distinct('unit'),
-    db.collection('users').distinct('unit'),
-  ]);
-
-  const knownUnits = [
-    ...FACTORY_UNITS.map((u) => u.id).filter((id) => id !== 'All Units'),
-    ...machineUnits.map((u) => String(u || '').trim()),
-    ...userUnits.map((u) => String(u || '').trim()),
-  ].filter((u) => u && u !== 'All Units' && u !== 'ALL');
-
-  const matchedUnit = knownUnits.find((u) => matchesUnit(u, targetUnit));
-  if (!matchedUnit) {
-    throw new TenantError(`Unknown target unit "${targetUnit}"`, 400, 'INVALID_TARGET_UNIT');
-  }
-
-  if (machine.unit && matchesUnit(machine.unit, matchedUnit)) {
-    throw new TenantError('Destination unit must differ from current machine unit', 400, 'SAME_UNIT');
-  }
-
-  const existingPending = await db.collection('unit_relocation_requests').findOne({
-    machineId: machine.id,
-    status: { $in: ['PENDING', 'PENDING_APPROVAL'] },
+  const { requestId, requestDoc } = await createUnitRelocationRequest({
+    db,
+    machine,
+    targetUnit: String(body.targetUnit || body.toUnit || ''),
+    toLine: (typeof body.toLine === 'string' && body.toLine.trim() ? body.toLine.trim() : 'Line 01') as FloorLine,
+    toStation: typeof body.toStation === 'string' ? body.toStation : undefined,
+    reason: typeof body.reason === 'string' ? body.reason : undefined,
+    requestedBy: typeof body.requestedBy === 'string' ? body.requestedBy : undefined,
+    nowIso,
   });
-  if (existingPending) {
-    throw new TenantError(
-      'A unit relocation request is already pending for this machine',
-      409,
-      'DUPLICATE_RELOCATION_REQUEST'
-    );
-  }
-
-  const requestId = `UNIT-MOVE-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-  const reason = String(body.reason || 'Cross-unit production balancing').trim();
-  const requestedBy = String(body.requestedBy || db.sessionUser?.name || 'Floor QR Scan').trim();
-
-  const requestDoc = {
-    id: requestId,
-    machineId: machine.id,
-    machineLabel: `${machine.brand || ''} ${machine.model || ''}`.trim() || machine.id,
-    fromUnit: machine.unit || 'UNIT - 1',
-    fromLine: String(machine.currentLine || 'Line 01'),
-    fromStation: machine.stationNo || 'Station 01',
-    toUnit: matchedUnit,
-    toLine: 'Line 01',
-    toStation: machine.stationNo || 'Station 01',
-    reason,
-    requestedBy,
-    requestedAt: nowIso,
-    status: 'PENDING',
-    machineLastMovedAt: machine.lastMovedAt ?? null,
-    company: db.companyName,
-    companySlug: db.tenant,
-  };
-
-  await db.collection('unit_relocation_requests').insertOne(requestDoc);
 
   after(async () => {
-    await notifyUnitRelocationPush({
-      db,
-      companySlug: db.tenant,
-      companyName: db.companyName,
-      requestDoc,
-    });
+    await dispatchUnitRelocationPush(db, requestDoc);
   });
 
   return { requestId, request: requestDoc, companySlug: db.tenant };

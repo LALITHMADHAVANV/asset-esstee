@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRightLeft,
@@ -13,13 +13,18 @@ import {
   X,
   Clock,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { Machine, FloorLine } from '@/types/cmms';
-import { subscribeMachines, relocateMachine } from '@/lib/services/cmmsService';
+import {
+  apiFetch,
+  fetchMachinesOnce,
+  fetchRepairsOnce,
+  subscribeMachines,
+} from '@/lib/services/cmmsService';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { tenantPreferences } from '@/lib/tenantPreferences';
-import { isUserAdmin } from '@/lib/constants/units';
+import { FACTORY_UNITS, isUserAdmin, matchesUnit } from '@/lib/constants/units';
 import { textValue } from '@/lib/textValue';
 
 interface RelocationApprovalRequest {
@@ -35,15 +40,18 @@ interface RelocationApprovalRequest {
   reason: string;
   requestedBy: string;
   requestedAt: string;
-  status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
   reviewedBy?: string;
   reviewedAt?: string;
+  reviewNote?: string;
 }
 
 interface RelocationHistoryRow {
   id: string;
   machineId: string;
   brandModel: string;
+  fromUnit?: string;
+  toUnit?: string;
   fromLine: string;
   fromStation: string;
   toLine: string;
@@ -53,7 +61,21 @@ interface RelocationHistoryRow {
   reason: string;
 }
 
-const REQUESTS_STORAGE_KEY = 'cmms_unit_relocation_requests';
+const LINE_OPTIONS: FloorLine[] = [
+  'Line 01',
+  'Line 02',
+  'Line 03',
+  'Line 04',
+  'Line 05',
+  'Line 06',
+  'Line 07',
+  'Line 08',
+  'Buffer Workshop',
+];
+
+function isPendingStatus(status?: string): boolean {
+  return status === 'PENDING' || status === 'PENDING_APPROVAL';
+}
 
 export default function RelocationRequestsPage() {
   const { user, role } = useAuth();
@@ -63,108 +85,199 @@ export default function RelocationRequestsPage() {
 
   const [machines, setMachines] = useState<Machine[]>([]);
   const [requests, setRequests] = useState<RelocationApprovalRequest[]>([]);
+  const [loadingRequests, setLoadingRequests] = useState(true);
   const [activeTab, setActiveTab] = useState<'APPROVALS' | 'HISTORY'>('APPROVALS');
   const [searchQuery, setSearchQuery] = useState('');
   const [isNewOpen, setIsNewOpen] = useState(false);
 
   const [selectedMachineId, setSelectedMachineId] = useState('');
-  const [toUnit, setToUnit] = useState('UNIT - 1');
+  const [toUnit, setToUnit] = useState('UNIT-2');
   const [targetLine, setTargetLine] = useState<FloorLine>('Line 01');
   const [targetStation, setTargetStation] = useState('Station 01');
   const [reason, setReason] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [activeRequestId, setActiveRequestId] = useState('');
+
+  const loadRequests = useCallback(
+    async (silent = false) => {
+      try {
+        const res = await apiFetch('/api/relocation-requests');
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(json?.error || 'Could not load unit relocation requests.');
+        }
+        setRequests(Array.isArray(json?.data) ? json.data : []);
+      } catch (err) {
+        if (!silent) {
+          showToast(
+            err instanceof Error ? err.message : 'Could not load unit relocation requests.',
+            'error'
+          );
+        }
+      } finally {
+        setLoadingRequests(false);
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     const unsub = subscribeMachines(setMachines);
-    try {
-      const saved = tenantPreferences.getItem(REQUESTS_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) setRequests(parsed);
-      }
-    } catch {
-      // Ignore invalid JSON
-    }
-    return () => unsub();
-  }, []);
-
-  const persistRequests = (next: RelocationApprovalRequest[]) => {
-    setRequests(next);
-    tenantPreferences.setItem(REQUESTS_STORAGE_KEY, JSON.stringify(next));
-  };
-
-  const handleSubmitRequest = (e: React.FormEvent) => {
-    e.preventDefault();
-    const machine = machines.find((m) => m.id === selectedMachineId);
-    if (!machine) return;
-
-    const req: RelocationApprovalRequest = {
-      id: `REL-${Date.now().toString().slice(-5)}`,
-      machineId: machine.id,
-      machineLabel: `${machine.brand} ${machine.model}`.trim(),
-      fromUnit: machine.unit || 'UNIT - 1',
-      fromLine: String(machine.currentLine || 'Line 01'),
-      fromStation: machine.stationNo || 'Station 01',
-      toUnit,
-      toLine: targetLine,
-      toStation: targetStation || 'Station 01',
-      reason: reason.trim() || 'Unit / line balancing transfer',
-      requestedBy: user?.name || 'Operations',
-      requestedAt: new Date().toISOString(),
-      status: 'PENDING_APPROVAL',
+    const initialTimer = window.setTimeout(() => {
+      void loadRequests(true);
+    }, 0);
+    const interval = window.setInterval(() => void loadRequests(true), 15000);
+    return () => {
+      unsub();
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
     };
+  }, [loadRequests]);
 
-    persistRequests([req, ...requests]);
-    showToast(`Relocation request ${req.id} submitted for approval`, 'success');
-    setIsNewOpen(false);
-    setReason('');
-    setSelectedMachineId('');
+  const availableUnits = useMemo(() => {
+    const set = new Set<string>(
+      FACTORY_UNITS.map((u) => u.id).filter((id) => id !== 'All Units')
+    );
+    machines.forEach((m) => {
+      const u = textValue(m.unit).trim();
+      if (u && u !== 'All Units' && u !== 'ALL') set.add(u);
+    });
+    return Array.from(set);
+  }, [machines]);
+
+  const selectedMachine = useMemo(
+    () => machines.find((m) => m.id === selectedMachineId) || null,
+    [machines, selectedMachineId]
+  );
+
+  const destinationUnitsForModal = useMemo(() => {
+    if (!selectedMachine?.unit) return availableUnits;
+    const filtered = availableUnits.filter((u) => !matchesUnit(selectedMachine.unit, u));
+    return filtered.length > 0 ? filtered : availableUnits;
+  }, [availableUnits, selectedMachine]);
+
+  const handleSelectMachine = (machineId: string) => {
+    setSelectedMachineId(machineId);
+    const m = machines.find((item) => item.id === machineId);
+    if (m) {
+      const otherUnit = availableUnits.find((u) => !matchesUnit(m.unit, u));
+      if (otherUnit) setToUnit(otherUnit);
+      setTargetStation(m.stationNo || 'Station 01');
+    }
   };
 
-  const handleApproveRequest = async (req: RelocationApprovalRequest) => {
+  const handleSubmitRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedMachineId) return;
+
     setIsSubmitting(true);
     try {
-      await relocateMachine(
-        req.machineId,
-        req.toLine,
-        req.toStation,
-        `${req.reason} (Approved ${req.id} • ${req.toUnit})`,
-        user?.name || 'Administrator'
+      const res = await apiFetch('/api/relocation-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          machineId: selectedMachineId,
+          toUnit,
+          toLine: targetLine,
+          toStation: targetStation.trim() || 'Station 01',
+          reason: reason.trim() || 'Cross-unit production balancing',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to submit relocation request.');
+      }
+
+      const created: RelocationApprovalRequest | undefined = json.data;
+      if (created) {
+        setRequests((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
+      } else {
+        await loadRequests(true);
+      }
+
+      showToast(
+        `Relocation request ${created?.id || ''} submitted for approval`.trim(),
+        'success'
       );
-      persistRequests(
-        requests.map((r) =>
-          r.id === req.id
-            ? {
-                ...r,
-                status: 'APPROVED',
-                reviewedBy: user?.name || 'Administrator',
-                reviewedAt: new Date().toISOString(),
-              }
-            : r
-        )
+      setIsNewOpen(false);
+      setReason('');
+      setSelectedMachineId('');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to submit relocation request.',
+        'error'
       );
-      showToast(`Approved ${req.id}: ${req.machineId} moved to ${req.toUnit} (${req.toLine})`, 'success');
-    } catch {
-      showToast('Failed to approve relocation request', 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleRejectRequest = (req: RelocationApprovalRequest) => {
-    persistRequests(
-      requests.map((r) =>
-        r.id === req.id
-          ? {
-              ...r,
-              status: 'REJECTED',
-              reviewedBy: user?.name || 'Administrator',
-              reviewedAt: new Date().toISOString(),
-            }
-          : r
-      )
-    );
-    showToast(`Relocation request ${req.id} rejected`, 'info');
+  const handleApproveRequest = async (req: RelocationApprovalRequest) => {
+    setIsSubmitting(true);
+    setActiveRequestId(req.id);
+    try {
+      const res = await apiFetch('/api/relocation-requests', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: req.id, action: 'APPROVE' }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to approve relocation request.');
+      }
+
+      if (json.data) {
+        setRequests((prev) => prev.map((r) => (r.id === req.id ? json.data : r)));
+      } else {
+        await loadRequests(true);
+      }
+
+      await Promise.all([fetchMachinesOnce(true), fetchRepairsOnce(true)]);
+      showToast(
+        `Approved ${req.id}: ${req.machineId} moved to ${req.toUnit} (${req.toLine})`,
+        'success'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to approve relocation request.',
+        'error'
+      );
+    } finally {
+      setIsSubmitting(false);
+      setActiveRequestId('');
+    }
+  };
+
+  const handleRejectRequest = async (req: RelocationApprovalRequest) => {
+    setIsSubmitting(true);
+    setActiveRequestId(req.id);
+    try {
+      const res = await apiFetch('/api/relocation-requests', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: req.id, action: 'REJECT' }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || 'Failed to reject relocation request.');
+      }
+
+      if (json.data) {
+        setRequests((prev) => prev.map((r) => (r.id === req.id ? json.data : r)));
+      } else {
+        await loadRequests(true);
+      }
+
+      showToast(`Relocation request ${req.id} rejected`, 'info');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Failed to reject relocation request.',
+        'error'
+      );
+    } finally {
+      setIsSubmitting(false);
+      setActiveRequestId('');
+    }
   };
 
   const filteredRequests = useMemo(() => {
@@ -185,6 +298,8 @@ export default function RelocationRequestsPage() {
             id: `${m.id}-${idx}`,
             machineId: m.id,
             brandModel: `${m.brand} ${m.model}`.trim(),
+            fromUnit: h.fromUnit,
+            toUnit: h.toUnit,
             fromLine: String(h.fromLine || 'Unknown'),
             fromStation: h.fromStation || 'Station',
             toLine: String(h.toLine || m.currentLine),
@@ -199,6 +314,8 @@ export default function RelocationRequestsPage() {
           id: `${m.id}-prev`,
           machineId: m.id,
           brandModel: `${m.brand} ${m.model}`.trim(),
+          fromUnit: m.previousUnit,
+          toUnit: m.unit,
           fromLine: String(m.previousLine),
           fromStation: m.previousStation || 'Station',
           toLine: String(m.currentLine),
@@ -214,13 +331,20 @@ export default function RelocationRequestsPage() {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((r) =>
-      [r.machineId, r.brandModel, r.fromLine, r.toLine, r.movedBy, r.reason].some((v) =>
-        textValue(v).toLowerCase().includes(q)
-      )
+      [
+        r.machineId,
+        r.brandModel,
+        r.fromUnit,
+        r.toUnit,
+        r.fromLine,
+        r.toLine,
+        r.movedBy,
+        r.reason,
+      ].some((v) => textValue(v).toLowerCase().includes(q))
     );
   }, [machines, searchQuery]);
 
-  const pendingCount = requests.filter((r) => r.status === 'PENDING_APPROVAL').length;
+  const pendingCount = requests.filter((r) => isPendingStatus(r.status)).length;
 
   return (
     <div className="space-y-5">
@@ -240,12 +364,25 @@ export default function RelocationRequestsPage() {
               )}
             </h1>
             <p className="text-xs text-slate-500">
-              Unit and line relocation approval workflow, transfer authorization &amp; asset movement log
+              Inter-unit relocation approval queue, transfer authorization &amp; asset movement log
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              setLoadingRequests(true);
+              void loadRequests();
+            }}
+            className="p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition cursor-pointer"
+            title="Refresh requests"
+            aria-label="Refresh relocation requests"
+          >
+            <RefreshCw className={`w-4 h-4 ${loadingRequests ? 'animate-spin' : ''}`} />
+          </button>
+
           <Link
             href={`/${companySlug}/dashboard/relocate-dc`}
             className="px-3.5 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold flex items-center gap-1.5"
@@ -307,79 +444,106 @@ export default function RelocationRequestsPage() {
       {/* Content */}
       {activeTab === 'APPROVALS' ? (
         <div className="space-y-3">
-          {filteredRequests.length === 0 ? (
+          {loadingRequests && requests.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 text-xs font-semibold">
+              Loading unit relocation requests...
+            </div>
+          ) : filteredRequests.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 space-y-2">
               <ShieldCheck className="w-8 h-8 mx-auto text-emerald-500" />
               <p className="text-sm font-semibold text-slate-600">No relocation approval requests</p>
-              <p className="text-xs">Click &ldquo;New Relocation Request&rdquo; to initiate a unit or line transfer.</p>
+              <p className="text-xs">
+                Requests submitted from QR scans or &ldquo;New Relocation Request&rdquo; appear here.
+              </p>
             </div>
           ) : (
-            filteredRequests.map((req) => (
-              <div
-                key={req.id}
-                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-900 border border-slate-200">
-                      {req.id}
-                    </span>
-                    <span className="font-mono text-sm font-extrabold text-indigo-700">{req.machineId}</span>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                        req.status === 'APPROVED'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : req.status === 'REJECTED'
-                            ? 'bg-rose-50 text-rose-600 border border-rose-200'
-                            : 'bg-amber-100 text-amber-800 border border-amber-200'
-                      }`}
-                    >
-                      {req.status.replace(/_/g, ' ')}
-                    </span>
+            filteredRequests.map((req) => {
+              const pending = isPendingStatus(req.status);
+              const busy = isSubmitting && activeRequestId === req.id;
+              return (
+                <div
+                  key={req.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-900 border border-slate-200">
+                        {req.id}
+                      </span>
+                      <span className="font-mono text-sm font-extrabold text-indigo-700">
+                        {req.machineId}
+                      </span>
+                      {req.machineLabel && (
+                        <span className="text-xs font-semibold text-slate-500">
+                          ({req.machineLabel})
+                        </span>
+                      )}
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          req.status === 'APPROVED'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : req.status === 'REJECTED'
+                              ? 'bg-rose-50 text-rose-600 border border-rose-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                        }`}
+                      >
+                        {req.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+
+                    <div className="text-xs font-bold text-slate-800">
+                      {req.fromUnit} ({req.fromLine}) &rarr;{' '}
+                      <span className="text-emerald-700">
+                        {req.toUnit} ({req.toLine} &bull; {req.toStation})
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-500">{req.reason}</p>
+
+                    <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-3 font-mono">
+                      <span>Requested by {req.requestedBy}</span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {new Date(req.requestedAt).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                      {req.reviewedBy && (
+                        <span className="text-slate-600">
+                          {req.status === 'APPROVED' ? 'Approved' : 'Rejected'} by {req.reviewedBy}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="text-xs font-bold text-slate-800">
-                    {req.fromUnit} ({req.fromLine}) &rarr;{' '}
-                    <span className="text-emerald-700">
-                      {req.toUnit} ({req.toLine} &bull; {req.toStation})
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-slate-500">{req.reason}</p>
-
-                  <div className="text-[11px] text-slate-400 flex items-center gap-3 font-mono">
-                    <span>Requested by {req.requestedBy}</span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {new Date(req.requestedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
+                  {pending && canApprove && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy || isSubmitting}
+                        onClick={() => void handleRejectRequest(req)}
+                        className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <XCircle className="w-4 h-4" />
+                        <span>Reject</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || isSubmitting}
+                        onClick={() => void handleApproveRequest(req)}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>{busy ? 'Processing...' : 'Approve & Move'}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
-
-                {req.status === 'PENDING_APPROVAL' && canApprove && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={() => handleRejectRequest(req)}
-                      className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      <span>Reject</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={() => handleApproveRequest(req)}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Approve &amp; Move</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       ) : (
@@ -412,8 +576,14 @@ export default function RelocationRequestsPage() {
                         <span className="font-mono font-bold text-slate-900">{r.machineId}</span>
                         <span className="text-[11px] text-slate-500 block">{r.brandModel}</span>
                       </td>
-                      <td className="py-3 px-4 text-slate-600">{r.fromLine} ({r.fromStation})</td>
-                      <td className="py-3 px-4 font-bold text-emerald-700">{r.toLine} ({r.toStation})</td>
+                      <td className="py-3 px-4 text-slate-600">
+                        {r.fromUnit ? `${r.fromUnit} • ` : ''}
+                        {r.fromLine} ({r.fromStation})
+                      </td>
+                      <td className="py-3 px-4 font-bold text-emerald-700">
+                        {r.toUnit ? `${r.toUnit} • ` : ''}
+                        {r.toLine} ({r.toStation})
+                      </td>
                       <td className="py-3 px-4 text-slate-700">{r.movedBy}</td>
                       <td className="py-3 px-4 text-slate-500">{r.reason}</td>
                     </tr>
@@ -429,53 +599,96 @@ export default function RelocationRequestsPage() {
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
             <div className="sticky top-0 bg-white px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">Request Unit / Line Relocation</h3>
-              <button type="button" onClick={() => setIsNewOpen(false)} className="p-1 text-slate-400 hover:text-slate-700">
+              <h3 className="text-sm font-bold text-slate-900">Request Unit Relocation</h3>
+              <button
+                type="button"
+                onClick={() => setIsNewOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleSubmitRequest} className="p-5 space-y-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-600 mb-1 uppercase">Machine *</label>
-                <select required value={selectedMachineId} onChange={(e) => setSelectedMachineId(e.target.value)} className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold">
+                <select
+                  required
+                  value={selectedMachineId}
+                  onChange={(e) => handleSelectMachine(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                >
                   <option value="">-- Select Machine --</option>
                   {machines.map((m) => (
-                    <option key={m.id} value={m.id}>{m.id} • {m.unit || 'UNIT - 1'} • {m.currentLine}</option>
+                    <option key={m.id} value={m.id}>
+                      {m.id} • {m.unit || 'UNIT - 1'} • {m.currentLine}
+                    </option>
                   ))}
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-slate-600 mb-1 uppercase">Target Unit</label>
-                  <select value={toUnit} onChange={(e) => setToUnit(e.target.value)} className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                    <option value="UNIT - 1">UNIT - 1</option>
-                    <option value="UNIT-2">UNIT-2</option>
+                  <label className="block font-bold text-slate-600 mb-1 uppercase">Target Unit *</label>
+                  <select
+                    required
+                    value={toUnit}
+                    onChange={(e) => setToUnit(e.target.value)}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold"
+                  >
+                    {destinationUnitsForModal.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
                   <label className="block font-bold text-slate-600 mb-1 uppercase">Target Line *</label>
-                  <select value={targetLine} onChange={(e) => setTargetLine(e.target.value as FloorLine)} className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl">
-                    <option value="Line 01">Line 01</option>
-                    <option value="Line 02">Line 02</option>
-                    <option value="Line 03">Line 03</option>
-                    <option value="Line 04">Line 04</option>
-                    <option value="Buffer Workshop">Buffer Workshop</option>
+                  <select
+                    value={targetLine}
+                    onChange={(e) => setTargetLine(e.target.value as FloorLine)}
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  >
+                    {LINE_OPTIONS.map((line) => (
+                      <option key={line} value={line}>
+                        {line}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1 uppercase">Target Station</label>
-                <input value={targetStation} onChange={(e) => setTargetStation(e.target.value)} className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl" />
+                <input
+                  value={targetStation}
+                  onChange={(e) => setTargetStation(e.target.value)}
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                />
               </div>
               <div>
                 <label className="block font-bold text-slate-600 mb-1 uppercase">Justification *</label>
-                <input required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Style changeover / line balancing" className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl" />
+                <input
+                  required
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="Style changeover / line balancing"
+                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                />
               </div>
               <div className="pt-2 flex justify-end gap-2">
-                <button type="button" onClick={() => setIsNewOpen(false)} className="px-4 py-2 rounded-xl text-slate-600 font-semibold hover:bg-slate-100">Cancel</button>
-                <button type="submit" className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setIsNewOpen(false)}
+                  className="px-4 py-2 rounded-xl text-slate-600 font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Submit Request</span>
+                  <span>{isSubmitting ? 'Submitting...' : 'Submit Request'}</span>
                 </button>
               </div>
             </form>
