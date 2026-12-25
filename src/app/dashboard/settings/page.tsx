@@ -208,19 +208,8 @@ function CategoryScopeSelector({
 }
 
 const STANDARD_USER_ROLE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'ADMIN', label: 'Administrator' },
-  { value: 'ASSET_MANAGER', label: 'Asset Manager' },
-  { value: 'HEAD_MECHANIC_MANAGER', label: 'Head Mechanic Manager' },
-  { value: 'CEO', label: 'CEO / Executive' },
-  { value: 'MANAGER', label: 'Department Manager' },
-  { value: 'STAFF', label: 'Department Staff' },
-  { value: 'EDP_MANAGER', label: 'EDP Manager (Appliances)' },
-  { value: 'EDP_STAFF', label: 'EDP Staff (Appliances)' },
-  { value: 'SENIOR_MECHANIC', label: 'Senior Mechanic (Manager)' },
-  { value: 'MECHANIC', label: 'Mechanic (Staff)' },
-  { value: 'SENIOR_ELECTRICIAN', label: 'Senior Electrician (Electrical Utilities Manager)' },
-  { value: 'ELECTRICIAN', label: 'Electrician (Electrical Utilities Staff)' },
-  { value: 'STORE_PERSON', label: 'Store Person' },
+  { value: 'MANAGER', label: 'Manager' },
+  { value: 'STAFF', label: 'Staff' },
 ];
 
 const BUILTIN_DEPARTMENT_NAMES = [
@@ -228,10 +217,16 @@ const BUILTIN_DEPARTMENT_NAMES = [
   'Electrical Utilities',
   'Sewing Floor',
   'Maintenance Workshop',
-  'Factory Operations & Admin',
-  'Asset Management & Audits',
-  'Executive Directorate',
+  'Cutting Department',
+  'Finishing & Pressing',
+  'Embroidery & Printing',
+  'Quality & Packing',
+  'Warehouse & Storage',
   'Tool Crib & Central Stores',
+  'Central Utilities & Plant',
+  'Administration',
+  'Executive Directorate',
+  'Scrap Bay',
 ];
 
 function UserRoleSelectOptions({ currentValue }: { currentValue?: string }) {
@@ -330,40 +325,46 @@ export interface DepartmentItem {
   kpi3Weight: number;
 }
 
-// Separated operational departments (EDP for Appliances, Electrical Utilities for Electricians)
+function buildDefaultDepartment(
+  id: string,
+  name: string,
+  badge: string,
+  description: string
+): DepartmentItem {
+  return {
+    id,
+    name,
+    badge,
+    description,
+    userCount: 0,
+    kpi1Name: 'Stage on time',
+    kpi1Type: 'auto - on time',
+    kpi1Weight: 40,
+    kpi2Name: 'Stage completion',
+    kpi2Type: 'auto - completion',
+    kpi2Weight: 30,
+    kpi3Name: 'Quality of work',
+    kpi3Type: 'manual',
+    kpi3Weight: 30,
+  };
+}
+
+// All plant departments visible across Departments tab & User assignment
 const INITIAL_DEPARTMENTS: DepartmentItem[] = [
-  {
-    id: 'dept-edp',
-    name: 'EDP',
-    badge: 'APPLIANCES',
-    description: 'IT & Office Appliances maintenance (Laptops, TVs, Printers & Peripherals)',
-    userCount: 0,
-    kpi1Name: 'Stage on time',
-    kpi1Type: 'auto - on time',
-    kpi1Weight: 40,
-    kpi2Name: 'Stage completion',
-    kpi2Type: 'auto - completion',
-    kpi2Weight: 30,
-    kpi3Name: 'Quality of work',
-    kpi3Type: 'manual',
-    kpi3Weight: 30,
-  },
-  {
-    id: 'dept-electrical-utilities',
-    name: 'Electrical Utilities',
-    badge: 'ELECTRICIANS',
-    description: 'Electrical Utilities & Power Services managed by Plant Electricians (ACs, Lighting, Fans, CCTV)',
-    userCount: 0,
-    kpi1Name: 'Stage on time',
-    kpi1Type: 'auto - on time',
-    kpi1Weight: 40,
-    kpi2Name: 'Stage completion',
-    kpi2Type: 'auto - completion',
-    kpi2Weight: 30,
-    kpi3Name: 'Quality of work',
-    kpi3Type: 'manual',
-    kpi3Weight: 30,
-  },
+  buildDefaultDepartment('dept-edp', 'EDP', 'APPLIANCES', 'IT & Office Appliances maintenance (Laptops, TVs, Printers & Peripherals)'),
+  buildDefaultDepartment('dept-electrical-utilities', 'Electrical Utilities', 'ELECTRICIANS', 'Electrical Utilities & Power Services managed by Electricians (ACs, Lighting, Fans, CCTV)'),
+  buildDefaultDepartment('dept-sewing-floor', 'Sewing Floor', 'PRODUCTION', 'Production assembly lines 01–08, lockstitch, overlock & workstations'),
+  buildDefaultDepartment('dept-maintenance-workshop', 'Maintenance Workshop', 'MECHANICS', 'Mechanical repairs, preventive maintenance & workshop tool bay'),
+  buildDefaultDepartment('dept-cutting', 'Cutting Department', 'CUTTING', 'Automated spreading tables, band knife cutters & fusing presses'),
+  buildDefaultDepartment('dept-finishing', 'Finishing & Pressing', 'FINISHING', 'Steam pressing decks, ironing tables & garment finishing lines'),
+  buildDefaultDepartment('dept-embroidery', 'Embroidery & Printing', 'EMBROIDERY', 'Multi-head computerized embroidery, heat press & screen printing'),
+  buildDefaultDepartment('dept-qa-packing', 'Quality & Packing', 'QA & PACK', 'Inspection canopies, needle detectors & carton packing bays'),
+  buildDefaultDepartment('dept-warehouse', 'Warehouse & Storage', 'LOGISTICS', 'Raw material racks, dispatch handling & vehicle fleet'),
+  buildDefaultDepartment('dept-stores', 'Tool Crib & Central Stores', 'STORES', 'Spare parts inventory, consumables & tool custody'),
+  buildDefaultDepartment('dept-central-utilities', 'Central Utilities & Plant', 'PLANT', 'Air compressors, boilers, gensets & water treatment'),
+  buildDefaultDepartment('dept-administration', 'Administration', 'ADMIN', 'Factory operations, asset management, audits & governance'),
+  buildDefaultDepartment('dept-executive', 'Executive Directorate', 'EXECUTIVE', 'Managing director & executive approvals'),
+  buildDefaultDepartment('dept-scrap', 'Scrap Bay', 'SALVAGE', 'Decommissioned equipment, parts harvesting & recycling bay'),
 ];
 
 
@@ -609,14 +610,14 @@ function SettingsContent() {
     }
   };
 
-  // Departments State (seeded with separated EDP & Electrical Utilities departments)
+  // Departments State (seeded with all plant departments)
   const [departments, setDepartments] = useState<DepartmentItem[]>(() => {
     if (typeof window !== 'undefined') {
       try {
         const saved = tenantPreferences.getItem('cmms_settings_departments');
         const parsed: DepartmentItem[] = saved ? JSON.parse(saved) : [];
-        const hasSeparatedSeed = tenantPreferences.getItem('cmms_settings_dept_separated_v1');
-        if (!hasSeparatedSeed) {
+        const hasAllDeptsSeed = tenantPreferences.getItem('cmms_settings_dept_all_v2');
+        if (!hasAllDeptsSeed) {
           const merged = [...parsed];
           for (const seed of INITIAL_DEPARTMENTS) {
             if (!merged.some((d) => textValue(d.name).trim().toLowerCase() === seed.name.toLowerCase())) {
@@ -624,7 +625,7 @@ function SettingsContent() {
             }
           }
           tenantPreferences.setItem('cmms_settings_departments', JSON.stringify(merged));
-          tenantPreferences.setItem('cmms_settings_dept_separated_v1', 'true');
+          tenantPreferences.setItem('cmms_settings_dept_all_v2', 'true');
           return merged;
         }
         if (Array.isArray(parsed)) return parsed;
@@ -2400,26 +2401,19 @@ function SettingsContent() {
                 className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 outline-none cursor-pointer max-w-[210px]"
               >
                 <option value="ALL">All Roles &amp; Depts ({users.length})</option>
-                <optgroup label="Standard Roles">
-                  <option value="MANAGER">Department Manager</option>
-                  <option value="STAFF">Department Staff</option>
-                  <option value="EDP_MANAGER">EDP Manager</option>
-                  <option value="EDP_STAFF">EDP Staff</option>
-                  <option value="SENIOR_ELECTRICIAN">Senior Electrician</option>
-                  <option value="ELECTRICIAN">Electrician</option>
-                  <option value="SENIOR_MECHANIC">Senior Mechanic</option>
-                  <option value="MECHANIC">Mechanic</option>
-                  <option value="ADMIN">Administrator</option>
+                <optgroup label="Roles">
+                  <option value="MANAGER">Manager</option>
+                  <option value="STAFF">Staff</option>
                 </optgroup>
-                {departments.length > 0 && (
-                  <optgroup label="Departments">
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.name}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
+                <optgroup label="Departments">
+                  {Array.from(
+                    new Set([...departments.map((d) => d.name), ...BUILTIN_DEPARTMENT_NAMES])
+                  ).map((dName) => (
+                    <option key={dName} value={dName}>
+                      {dName}
+                    </option>
+                  ))}
+                </optgroup>
 
               </select>
 
