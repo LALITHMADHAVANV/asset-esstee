@@ -270,11 +270,15 @@ export async function notifyBreakdownPush({
             role === 'MECHANIC' ||
             role === 'ELECTRICIAN' ||
             role === 'EDP' ||
+            role === 'EDP_STAFF' ||
+            role === 'EDP_MANAGER' ||
+            role === 'MANAGER' ||
+            role === 'STAFF' ||
             role === 'SENIOR_MECHANIC' ||
             role === 'SENIOR_ELECTRICIAN';
           const userTrade = resolveUserTrade(u.role, u.department);
           const tradeMatch =
-            role.startsWith('SENIOR_') ? true : userTrade === expectedTrade;
+            role.startsWith('SENIOR_') || role === 'MANAGER' ? true : userTrade === expectedTrade;
           const unitMatch = !u.unit || u.unit === 'All Units' || matchesUnit(u.unit, unit);
           return isRecipientRole && tradeMatch && unitMatch;
         })

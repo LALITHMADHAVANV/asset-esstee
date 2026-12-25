@@ -80,10 +80,18 @@ export function userToMechanicDuty(u: any): MechanicDuty {
     role:
       u.title ||
       (isEdp
-        ? 'EDP & Appliances Specialist'
+        ? roleStr.includes('MANAGER')
+          ? 'EDP Department Manager'
+          : 'EDP & Appliances Staff'
         : isElectrician
-          ? 'Plant Electrician'
-          : 'Line Sewing Mechanic'),
+          ? roleStr.includes('SENIOR') || roleStr.includes('MANAGER')
+            ? 'Senior Plant Electrician'
+            : 'Plant Electrician'
+          : roleStr.includes('MANAGER')
+            ? 'Department Manager'
+            : roleStr === 'STAFF'
+              ? 'Department Staff'
+              : 'Line Sewing Mechanic'),
     shift: 'General Shift (08:00 - 17:00)',
     specialty: isEdp
       ? 'EDP & IT Appliances'

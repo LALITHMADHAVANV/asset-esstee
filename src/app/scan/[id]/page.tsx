@@ -1079,7 +1079,6 @@ function ScannedAssetWorkspace({
                     required
                     value={faultType}
                     onChange={(e) => setFaultType(e.target.value)}
-                    placeholder="Enter fault type (e.g. Skipping stitches, Oil leak, Motor noise)..."
                     className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 focus:bg-white transition"
                   />
                 </div>

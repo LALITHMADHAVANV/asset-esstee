@@ -14,7 +14,7 @@ import { StoreDashboard } from '@/components/dashboard/StoreDashboard';
 import { ExecutiveDashboard } from '@/components/dashboard/ExecutiveDashboard';
 import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
 import { getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
-import { normalizeRole } from '@/lib/constants/roles';
+import { isDepartmentManagerRole, isDepartmentStaffRole, normalizeRole } from '@/lib/constants/roles';
 
 import {
   subscribeMachines,
@@ -204,7 +204,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-4">
       {/* ─── DYNAMIC ROLE-BASED DASHBOARD RENDER ───────────────────────── */}
-      {activeRole === 'SENIOR_MECHANIC' || activeRole === 'SENIOR_ELECTRICIAN' ? (
+      {isDepartmentManagerRole(activeRole) ? (
         <SeniorMechanicDashboard
           machines={scopedMachines}
           repairs={scopedRepairs}
@@ -215,7 +215,7 @@ export default function DashboardPage() {
           onRefresh={fetchAllData}
           isLoading={dataLoading}
         />
-      ) : activeRole === 'MECHANIC' || activeRole === 'SERVICE_MECHANIC' || activeRole === 'ELECTRICIAN' || activeRole === 'EDP' ? (
+      ) : isDepartmentStaffRole(activeRole) ? (
         <MechanicDeskDashboard
           machines={scopedMachines}
           repairs={scopedRepairs}

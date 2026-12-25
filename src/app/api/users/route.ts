@@ -24,8 +24,15 @@ function getDefaultTitle(role: UserRole, companyName: string): string {
       return 'Senior Plant Electrician & Power Specialist';
     case 'ELECTRICIAN':
       return 'Industrial Plant Electrician';
+    case 'EDP_MANAGER':
+      return 'EDP Department Manager';
+    case 'EDP_STAFF':
     case 'EDP':
-      return 'EDP & Appliances Specialist';
+      return 'EDP & Appliances Staff';
+    case 'MANAGER':
+      return 'Department Manager';
+    case 'STAFF':
+      return 'Department Staff';
     case 'STORE_PERSON':
       return 'Tool Crib & Inventory Custodian';
     default:
@@ -35,6 +42,8 @@ function getDefaultTitle(role: UserRole, companyName: string): string {
 
 function getDefaultDepartment(role: UserRole): string {
   switch (role) {
+    case 'EDP_MANAGER':
+    case 'EDP_STAFF':
     case 'EDP':
       return 'EDP';
     case 'ELECTRICIAN':

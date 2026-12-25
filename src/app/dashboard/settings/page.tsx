@@ -207,6 +207,111 @@ function CategoryScopeSelector({
   );
 }
 
+const STANDARD_USER_ROLE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'ADMIN', label: 'Administrator' },
+  { value: 'ASSET_MANAGER', label: 'Asset Manager' },
+  { value: 'HEAD_MECHANIC_MANAGER', label: 'Head Mechanic Manager' },
+  { value: 'CEO', label: 'CEO / Executive' },
+  { value: 'MANAGER', label: 'Department Manager' },
+  { value: 'STAFF', label: 'Department Staff' },
+  { value: 'EDP_MANAGER', label: 'EDP Manager (Appliances)' },
+  { value: 'EDP_STAFF', label: 'EDP Staff (Appliances)' },
+  { value: 'SENIOR_MECHANIC', label: 'Senior Mechanic (Manager)' },
+  { value: 'MECHANIC', label: 'Mechanic (Staff)' },
+  { value: 'SENIOR_ELECTRICIAN', label: 'Senior Electrician (Electrical Utilities Manager)' },
+  { value: 'ELECTRICIAN', label: 'Electrician (Electrical Utilities Staff)' },
+  { value: 'STORE_PERSON', label: 'Store Person' },
+];
+
+const BUILTIN_DEPARTMENT_NAMES = [
+  'EDP',
+  'Electrical Utilities',
+  'Sewing Floor',
+  'Maintenance Workshop',
+  'Factory Operations & Admin',
+  'Asset Management & Audits',
+  'Executive Directorate',
+  'Tool Crib & Central Stores',
+];
+
+function UserRoleSelectOptions({ currentValue }: { currentValue?: string }) {
+  const hasCurrent =
+    Boolean(currentValue) &&
+    STANDARD_USER_ROLE_OPTIONS.some((opt) => opt.value === currentValue);
+  return (
+    <>
+      {STANDARD_USER_ROLE_OPTIONS.map((opt) => (
+        <option key={opt.value} value={opt.value}>
+          {opt.label}
+        </option>
+      ))}
+      {currentValue && !hasCurrent && <option value={currentValue}>{currentValue}</option>}
+    </>
+  );
+}
+
+function getDefaultsForRoleAndDepartment(
+  role: UserRole,
+  department?: string
+): { title: string; department: string; assignedCategories: string[] } {
+  const deptClean = (department || '').trim();
+  const deptLower = deptClean.toLowerCase();
+  const inferCatFromDept = (dLower: string, fallback: string[]) =>
+    dLower === 'edp'
+      ? ['APPLIANCES']
+      : dLower.includes('electrical')
+        ? ['UTILITY']
+        : fallback;
+
+  switch (role) {
+    case 'ADMIN':
+      return { title: 'Plant Administrator & Asset Director', department: 'Factory Operations & Admin', assignedCategories: ['ALL'] };
+    case 'CEO':
+      return { title: 'Chief Executive Officer (Managing Director)', department: 'Executive Directorate', assignedCategories: ['ALL'] };
+    case 'ASSET_MANAGER':
+      return { title: 'Plant Asset Manager', department: 'Asset Management & Audits', assignedCategories: ['ALL'] };
+    case 'HEAD_MECHANIC_MANAGER':
+      return { title: 'Head Mechanic Manager', department: 'Maintenance Workshop', assignedCategories: ['ALL'] };
+    case 'SENIOR_MECHANIC':
+      return { title: 'Senior Master Technician & PPM Lead', department: 'Maintenance Workshop', assignedCategories: ['ALL'] };
+    case 'MECHANIC':
+      return { title: 'Industrial Sewing Machine Mechanic', department: 'Sewing Floor', assignedCategories: ['ALL'] };
+    case 'SENIOR_ELECTRICIAN':
+      return { title: 'Senior Plant Electrician & Power Specialist', department: 'Electrical Utilities', assignedCategories: ['UTILITY'] };
+    case 'ELECTRICIAN':
+      return { title: 'Industrial Plant Electrician', department: 'Electrical Utilities', assignedCategories: ['UTILITY'] };
+    case 'EDP_MANAGER':
+      return { title: 'EDP Department Manager', department: 'EDP', assignedCategories: ['APPLIANCES'] };
+    case 'EDP_STAFF':
+    case 'EDP':
+      return { title: 'EDP & Appliances Staff', department: 'EDP', assignedCategories: ['APPLIANCES'] };
+    case 'MANAGER': {
+      const targetDept = deptClean && !['ADMIN', 'CEO', 'MANAGER', 'STAFF'].includes(deptClean.toUpperCase()) ? deptClean : 'EDP';
+      return {
+        title: `${targetDept} Manager`,
+        department: targetDept,
+        assignedCategories: inferCatFromDept(targetDept.toLowerCase(), ['ALL']),
+      };
+    }
+    case 'STAFF': {
+      const targetDept = deptClean && !['ADMIN', 'CEO', 'MANAGER', 'STAFF'].includes(deptClean.toUpperCase()) ? deptClean : 'EDP';
+      return {
+        title: `${targetDept} Staff`,
+        department: targetDept,
+        assignedCategories: inferCatFromDept(targetDept.toLowerCase(), ['ALL']),
+      };
+    }
+    case 'STORE_PERSON':
+      return { title: 'Tool Crib & Store In-Charge', department: 'Tool Crib & Central Stores', assignedCategories: ['ALL'] };
+    default:
+      return {
+        title: deptClean ? `${deptClean} Staff` : `${String(role)} Staff`,
+        department: deptClean || String(role),
+        assignedCategories: inferCatFromDept(deptLower, ['ALL']),
+      };
+  }
+}
+
 // ─── DEPARTMENT DATA MODEL ───
 export interface DepartmentItem {
   id: string;
@@ -754,68 +859,15 @@ function SettingsContent() {
   // Handle role change in Add User Form
   const handleRoleChange = (role: UserRole) => {
     setNewRole(role);
-    setNewDepartment(role);
-    if (isMechanicRole(role, role, '')) {
+    if (isMechanicRole(role, newDepartment, '')) {
       if ((!newUnit || newUnit === 'All Units') && factoryUnits.length > 0) {
         setNewUnit(factoryUnits[0].code);
       }
     }
-    switch (role) {
-      case 'ADMIN':
-        setNewTitle('Plant Administrator & Asset Director');
-        setNewDepartment('Factory Operations & Admin');
-        setNewAssignedCategories(['ALL']);
-        break;
-      case 'CEO':
-        setNewTitle('Chief Executive Officer (Managing Director)');
-        setNewDepartment('Executive Directorate');
-        setNewAssignedCategories(['ALL']);
-        break;
-      case 'ASSET_MANAGER':
-        setNewTitle('Plant Asset Manager');
-        setNewDepartment('Asset Management & Audits');
-        setNewAssignedCategories(['ALL']);
-        break;
-      case 'SENIOR_MECHANIC':
-        setNewTitle('Senior Master Technician & PPM Lead');
-        setNewDepartment('Maintenance Workshop');
-        setNewAssignedCategories(['ALL']);
-        break;
-      case 'MECHANIC':
-        setNewTitle('Industrial Sewing Machine Mechanic');
-        setNewDepartment('Sewing Floor Lines');
-        setNewAssignedCategories(['ALL']);
-        break;
-      case 'SENIOR_ELECTRICIAN':
-        setNewTitle('Senior Plant Electrician & Power Specialist');
-        setNewDepartment('Electrical Utilities');
-        setNewAssignedCategories(['UTILITY']);
-        break;
-      case 'ELECTRICIAN':
-        setNewTitle('Industrial Plant Electrician');
-        setNewDepartment('Electrical Utilities');
-        setNewAssignedCategories(['UTILITY']);
-        break;
-      case 'EDP':
-        setNewTitle('EDP & Appliances Specialist');
-        setNewDepartment('EDP');
-        setNewAssignedCategories(['APPLIANCES']);
-        break;
-      case 'STORE_PERSON':
-        setNewTitle('Tool Crib & Store In-Charge');
-        setNewDepartment('Tool Crib & Central Stores');
-        setNewAssignedCategories(['ALL']);
-        break;
-      default: {
-        const matchedDept = departments.find(
-          (d) => textValue(d.name).toLowerCase() === (role as string).toLowerCase()
-        );
-        setNewTitle(matchedDept ? `${matchedDept.name} Specialist` : `${role} Staff`);
-        setNewDepartment(matchedDept ? matchedDept.name : (role as string));
-        setNewAssignedCategories(['ALL']);
-        break;
-      }
-    }
+    const defaults = getDefaultsForRoleAndDepartment(role, newDepartment);
+    setNewTitle(defaults.title);
+    setNewDepartment(defaults.department);
+    setNewAssignedCategories(defaults.assignedCategories);
   };
 
   // ─── Department Handlers ───
@@ -1345,6 +1397,7 @@ function SettingsContent() {
       const matchesRole =
         userRoleFilter === 'ALL' ||
         textValue(u.role)?.toUpperCase() === userRoleFilter.toUpperCase() ||
+        textValue(u.department)?.toLowerCase() === userRoleFilter.toLowerCase() ||
         u.role === userRoleFilter;
 
       const matchesUnitFilter =
@@ -1377,16 +1430,29 @@ function SettingsContent() {
     const dynamicTechs = users
       .filter((u) => {
         const r = String(u.role || '').toUpperCase();
-        return ['MECHANIC', 'SENIOR_MECHANIC', 'ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'EDP'].includes(r);
+        return ['MECHANIC', 'SENIOR_MECHANIC', 'ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'EDP', 'EDP_MANAGER', 'EDP_STAFF', 'MANAGER', 'STAFF'].includes(r);
       })
       .map((u) => {
         const rUpper = String(u.role || '').toUpperCase();
-        const isEdp = rUpper.includes('EDP');
-        const isElec = !isEdp && rUpper.includes('ELECTRICIAN');
+        const deptLower = String(u.department || '').trim().toLowerCase();
+        const isEdp = rUpper.includes('EDP') || deptLower === 'edp';
+        const isElec = !isEdp && (rUpper.includes('ELECTRICIAN') || deptLower.includes('electrical'));
         return {
           id: u.uid,
           name: u.name,
-          role: u.title || (isEdp ? 'EDP & Appliances Specialist' : isElec ? 'Plant Electrician' : 'Sewing Mechanic'),
+          role:
+            u.title ||
+            (isEdp
+              ? rUpper.includes('MANAGER')
+                ? 'EDP Department Manager'
+                : 'EDP Staff'
+              : isElec
+                ? 'Plant Electrician'
+                : rUpper.includes('MANAGER')
+                  ? 'Department Manager'
+                  : rUpper === 'STAFF'
+                    ? 'Department Staff'
+                    : 'Sewing Mechanic'),
           trade: (isEdp ? 'EDP' : isElec ? 'ELECTRICIAN' : 'MECHANIC') as 'MECHANIC' | 'ELECTRICIAN' | 'EDP',
           shift: 'General (08:30 - 17:30)',
           specialty: u.department || (isEdp ? 'EDP' : isElec ? 'Electrical Utilities' : 'Maintenance Floor'),
@@ -1555,11 +1621,11 @@ function SettingsContent() {
           {activeTab === 'USERS' && (
             <button
               onClick={() => {
-                const initRole = departments.length > 0 ? departments[0].name : 'CEO';
+                const initRole: UserRole = 'MANAGER';
                 handleRoleChange(initRole);
                 setNewZones([]);
                 setIsNewZoneDropdownOpen(false);
-                if (isMechanicRole(initRole, initRole, '') && factoryUnits.length > 0) {
+                if (isMechanicRole(initRole, departments[0]?.name || 'EDP', '') && factoryUnits.length > 0) {
                   setNewUnit(factoryUnits[0].code);
                 }
                 setIsAddUserModalOpen(true);
@@ -2333,12 +2399,27 @@ function SettingsContent() {
                 onChange={(e) => setUserRoleFilter(e.target.value)}
                 className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 outline-none cursor-pointer max-w-[210px]"
               >
-                <option value="ALL">All Roles ({users.length})</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.name}>
-                    {d.name}
-                  </option>
-                ))}
+                <option value="ALL">All Roles &amp; Depts ({users.length})</option>
+                <optgroup label="Standard Roles">
+                  <option value="MANAGER">Department Manager</option>
+                  <option value="STAFF">Department Staff</option>
+                  <option value="EDP_MANAGER">EDP Manager</option>
+                  <option value="EDP_STAFF">EDP Staff</option>
+                  <option value="SENIOR_ELECTRICIAN">Senior Electrician</option>
+                  <option value="ELECTRICIAN">Electrician</option>
+                  <option value="SENIOR_MECHANIC">Senior Mechanic</option>
+                  <option value="MECHANIC">Mechanic</option>
+                  <option value="ADMIN">Administrator</option>
+                </optgroup>
+                {departments.length > 0 && (
+                  <optgroup label="Departments">
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
 
               </select>
 
@@ -2392,11 +2473,13 @@ function SettingsContent() {
                           ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                           : u.role === 'CEO'
                             ? 'bg-rose-50 text-rose-700 border-rose-200'
-                            : u.role === 'EDP'
+                            : u.role.includes('EDP')
                               ? 'bg-violet-50 text-violet-700 border-violet-200'
-                              : u.role.includes('ELECTRICIAN')
-                                ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                              : u.role === 'MANAGER'
+                                ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                : u.role.includes('ELECTRICIAN')
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200';
 
                       return (
                         <tr key={u.uid} className="hover:bg-slate-50/60 transition group">
@@ -2416,7 +2499,7 @@ function SettingsContent() {
                               {u.role}
                             </span>
                             <span className="text-[11px] text-slate-500 block mt-0.5">{u.title || 'Staff'}</span>
-                            {['ADMIN', 'ASSET_MANAGER', 'HEAD_MECHANIC_MANAGER', 'EDP', 'SENIOR_ELECTRICIAN', 'SENIOR_MECHANIC'].includes(String(u.role).toUpperCase()) && (
+                            {['ADMIN', 'ASSET_MANAGER', 'HEAD_MECHANIC_MANAGER', 'EDP_MANAGER', 'EDP_STAFF', 'EDP', 'MANAGER', 'STAFF', 'SENIOR_ELECTRICIAN', 'SENIOR_MECHANIC'].includes(String(u.role).toUpperCase()) && (
                               <span
                                 className={`inline-flex items-center px-1.5 py-0.5 mt-1 rounded text-[10px] font-semibold border ${
                                   normalizeCategoryScopeList(u.assignedCategories).includes('ALL')
@@ -3581,30 +3664,35 @@ function SettingsContent() {
                 <div>
                   <label htmlFor="new-user-username" className="block font-bold text-slate-700 mb-1">Username *</label>
                   <input id="new-user-username" type="text" required maxLength={64} pattern="[a-zA-Z0-9._-]+" title="Use letters, numbers, dots, underscores, or hyphens." autoComplete="off" autoCapitalize="none" spellCheck={false} value={newUsername} onChange={(e) => setNewUsername(e.target.value)} placeholder="e.g. sri.admin" className="w-full px-3 py-2 mb-3 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none" />
-                  <label className="block font-bold text-slate-700 mb-1">Role / Department *</label>
+                  <label className="block font-bold text-slate-700 mb-1">Role *</label>
                   <select
                     required
                     value={newRole}
                     onChange={(e) => handleRoleChange(e.target.value as UserRole)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
-                    <option value="CEO">CEO / Executive</option>
-                    <option value="ADMIN">Administrator</option>
-                    <option value="ASSET_MANAGER">Asset Manager</option>
-                    <option value="SENIOR_MECHANIC">Senior Mechanic</option>
-                    <option value="MECHANIC">Mechanic</option>
-                    <option value="SENIOR_ELECTRICIAN">Senior Electrician (Electrical Utilities)</option>
-                    <option value="ELECTRICIAN">Electrician (Electrical Utilities)</option>
-                    <option value="EDP">EDP (Appliances)</option>
-                    <option value="STORE_PERSON">Store Person</option>
-                    {departments
-                      .filter((d) => !['edp', 'electrical utilities'].includes(textValue(d.name).trim().toLowerCase()))
-                      .map((d) => (
-                        <option key={d.id} value={d.name}>{d.name}</option>
-                      ))}
+                    <UserRoleSelectOptions currentValue={newRole} />
                   </select>
                 </div>
                 <div>
+                  <label className="block font-bold text-slate-700 mb-1">Department *</label>
+                  <select
+                    value={newDepartment}
+                    onChange={(e) => {
+                      const deptVal = e.target.value;
+                      setNewDepartment(deptVal);
+                      const updated = getDefaultsForRoleAndDepartment(newRole, deptVal);
+                      setNewTitle(updated.title);
+                      setNewAssignedCategories(updated.assignedCategories);
+                    }}
+                    className="w-full px-3 py-2 mb-3 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
+                  >
+                    {Array.from(new Set([...departments.map((d) => d.name), ...BUILTIN_DEPARTMENT_NAMES, ...(newDepartment ? [newDepartment] : [])])).map((dName) => (
+                      <option key={dName} value={dName}>
+                        {dName}
+                      </option>
+                    ))}
+                  </select>
                   <label className="block font-bold text-slate-700 mb-1">
                     Assigned Plant Unit {isMechanicRole(newRole, newDepartment, newTitle) ? <span className="text-emerald-600 font-black">*</span> : null}
                   </label>
@@ -3903,56 +3991,46 @@ function SettingsContent() {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-700 mb-1">Role / Department</label>
+                  <label className="block font-bold text-slate-700 mb-1">Role *</label>
                   <select
                     value={editRole}
                     onChange={(e) => {
                       const val = e.target.value as UserRole;
                       setEditRole(val);
-                      if (val === 'EDP') {
-                        setEditDepartment('EDP');
-                        setEditTitle('EDP & Appliances Specialist');
-                      } else if (val === 'ELECTRICIAN' || val === 'SENIOR_ELECTRICIAN') {
-                        setEditDepartment('Electrical Utilities');
-                        setEditTitle(val === 'SENIOR_ELECTRICIAN' ? 'Senior Plant Electrician & Power Specialist' : 'Industrial Plant Electrician');
-                      } else {
-                        setEditDepartment(val);
-                        const matchedDept = departments.find(
-                          (d) => textValue(d.name).toLowerCase() === (val as string).toLowerCase()
-                        );
-                        if (matchedDept) {
-                          setEditTitle(`${matchedDept.name} Specialist`);
-                        }
-                      }
-                      if (isMechanicRole(val, val, '') && (!editUnit || editUnit === 'All Units') && factoryUnits.length > 0) {
+                      const updated = getDefaultsForRoleAndDepartment(val, editDepartment);
+                      setEditDepartment(updated.department);
+                      setEditTitle(updated.title);
+                      setEditAssignedCategories(updated.assignedCategories);
+                      if (isMechanicRole(val, updated.department, '') && (!editUnit || editUnit === 'All Units') && factoryUnits.length > 0) {
                         setEditUnit(factoryUnits[0].code);
                       }
                     }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
-                    <option value="CEO">CEO / Executive</option>
-                    <option value="ADMIN">Administrator</option>
-                    <option value="ASSET_MANAGER">Asset Manager</option>
-                    <option value="SENIOR_MECHANIC">Senior Mechanic</option>
-                    <option value="MECHANIC">Mechanic</option>
-                    <option value="SENIOR_ELECTRICIAN">Senior Electrician (Electrical Utilities)</option>
-                    <option value="ELECTRICIAN">Electrician (Electrical Utilities)</option>
-                    <option value="EDP">EDP (Appliances)</option>
-                    <option value="STORE_PERSON">Store Person</option>
-                    {departments
-                      .filter((d) => !['edp', 'electrical utilities'].includes(textValue(d.name).trim().toLowerCase()))
-                      .map((d) => (
-                        <option key={d.id} value={d.name}>
-                          {d.name}
-                        </option>
-                      ))}
-                    {editRole &&
-                      !['CEO', 'ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'MECHANIC', 'SENIOR_ELECTRICIAN', 'ELECTRICIAN', 'EDP', 'STORE_PERSON'].includes(String(editRole)) &&
-                      !departments.some((d) => d.name === editRole) && (
-                        <option value={editRole}>{editRole}</option>
-                      )}
+                    <UserRoleSelectOptions currentValue={editRole} />
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Department</label>
+                <select
+                  value={editDepartment}
+                  onChange={(e) => {
+                    const deptVal = e.target.value;
+                    setEditDepartment(deptVal);
+                    const updated = getDefaultsForRoleAndDepartment(editRole, deptVal);
+                    setEditTitle(updated.title);
+                    setEditAssignedCategories(updated.assignedCategories);
+                  }}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
+                >
+                  {Array.from(new Set([...departments.map((d) => d.name), ...BUILTIN_DEPARTMENT_NAMES, ...(editDepartment ? [editDepartment] : [])])).map((dName) => (
+                    <option key={dName} value={dName}>
+                      {dName}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

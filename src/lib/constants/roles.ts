@@ -17,7 +17,20 @@ export function normalizeRole(role?: string | null): UserRole {
   if (clean === 'ASSET_MANAGER' || (clean.includes('ASSET') && clean.includes('MANAGER'))) {
     return 'ASSET_MANAGER';
   }
-  if (clean.includes('ADMIN') || clean.includes('MANAGER')) {
+  if (
+    clean === 'EDP_MANAGER' ||
+    (clean.includes('EDP') &&
+      (clean.includes('MANAGER') || clean.includes('SENIOR') || clean.includes('HEAD') || clean.includes('LEAD')))
+  ) {
+    return 'EDP_MANAGER';
+  }
+  if (clean === 'EDP_STAFF') {
+    return 'EDP_STAFF';
+  }
+  if (clean.includes('EDP') || clean.includes('APPLIANCE')) {
+    return 'EDP';
+  }
+  if (clean.includes('ADMIN')) {
     return 'ADMIN';
   }
   if (clean.includes('STORE') || clean.includes('CRIB') || clean.includes('INVENTORY')) {
@@ -27,15 +40,18 @@ export function normalizeRole(role?: string | null): UserRole {
     return 'SENIOR_ELECTRICIAN';
   }
   if (
-    clean.includes('SENIOR') ||
+    clean === 'SENIOR_MECHANIC' ||
+    (clean.includes('SENIOR') && clean.includes('MECH')) ||
     (clean.includes('CHIEF') && clean.includes('MECH')) ||
-    clean.includes('SUPERVISOR') ||
-    clean.includes('LEAD')
+    clean === 'SUPERVISOR'
   ) {
     return 'SENIOR_MECHANIC';
   }
-  if (clean.includes('EDP') || clean.includes('APPLIANCE')) {
-    return 'EDP';
+  if (clean === 'MANAGER' || clean.endsWith('_MANAGER') || clean.includes('MANAGER')) {
+    return 'MANAGER';
+  }
+  if (clean === 'STAFF' || clean.endsWith('_STAFF')) {
+    return 'STAFF';
   }
   if (clean.includes('ELEC')) {
     return 'ELECTRICIAN';
@@ -56,7 +72,11 @@ const TECHNICAL_ROLES = new Set<string>([
   'SERVICE_MECHANIC',
   'SENIOR_ELECTRICIAN',
   'ELECTRICIAN',
+  'EDP_MANAGER',
+  'EDP_STAFF',
   'EDP',
+  'MANAGER',
+  'STAFF',
 ]);
 
 const OPERATIONS_MANAGER_ROLES = new Set<string>([
@@ -65,7 +85,35 @@ const OPERATIONS_MANAGER_ROLES = new Set<string>([
   'HEAD_MECHANIC_MANAGER',
   'SENIOR_MECHANIC',
   'SENIOR_ELECTRICIAN',
+  'EDP_MANAGER',
+  'MANAGER',
 ]);
+
+const DEPARTMENT_MANAGER_ROLES = new Set<string>([
+  'SENIOR_MECHANIC',
+  'SENIOR_ELECTRICIAN',
+  'EDP_MANAGER',
+  'MANAGER',
+]);
+
+const DEPARTMENT_STAFF_ROLES = new Set<string>([
+  'MECHANIC',
+  'SERVICE_MECHANIC',
+  'ELECTRICIAN',
+  'EDP_STAFF',
+  'EDP',
+  'STAFF',
+]);
+
+export function isDepartmentManagerRole(role?: string | null): boolean {
+  if (!role) return false;
+  return DEPARTMENT_MANAGER_ROLES.has(normalizeRole(role));
+}
+
+export function isDepartmentStaffRole(role?: string | null): boolean {
+  if (!role) return false;
+  return DEPARTMENT_STAFF_ROLES.has(normalizeRole(role));
+}
 
 export function isTechnicalRole(role?: string | null): boolean {
   if (!role) return false;
@@ -131,8 +179,8 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
     return storeAllowed.some((r) => cleanPath === r || cleanPath.startsWith(`${r}/`));
   }
 
-  // 3. MECHANIC, SERVICE_MECHANIC, ELECTRICIAN & EDP permissions
-  if (role === 'MECHANIC' || role === 'SERVICE_MECHANIC' || role === 'ELECTRICIAN' || role === 'EDP') {
+  // 3. MECHANIC, SERVICE_MECHANIC, ELECTRICIAN, EDP, EDP_STAFF & STAFF permissions
+  if (DEPARTMENT_STAFF_ROLES.has(role)) {
     const mechanicAllowed = [
       '/dashboard',
       '/assigned-repair',
@@ -148,8 +196,8 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
     return mechanicAllowed.some((r) => cleanPath === r || cleanPath.startsWith(`${r}/`));
   }
 
-  // 4. SENIOR_MECHANIC & SENIOR_ELECTRICIAN permissions
-  if (role === 'SENIOR_MECHANIC' || role === 'SENIOR_ELECTRICIAN') {
+  // 4. Department Managers & Supervisors (SENIOR_MECHANIC, SENIOR_ELECTRICIAN, EDP_MANAGER, MANAGER)
+  if (DEPARTMENT_MANAGER_ROLES.has(role)) {
     const restrictedForSupervisor = [
       '/dashboard/settings',
       '/dashboard/users',

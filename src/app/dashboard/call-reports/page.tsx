@@ -105,6 +105,8 @@ export default function CallReportsPage() {
     'HEAD_MECHANIC_MANAGER',
     'SENIOR_MECHANIC',
     'SENIOR_ELECTRICIAN',
+    'EDP_MANAGER',
+    'MANAGER',
     'CEO',
   ].includes(currentRole);
 
@@ -188,9 +190,18 @@ export default function CallReportsPage() {
       .then((data) => {
         if (Array.isArray(data?.users)) {
           const techs = data.users.filter((u: UserOption) =>
-            ['MECHANIC', 'SERVICE_MECHANIC', 'SENIOR_MECHANIC', 'ELECTRICIAN', 'SENIOR_ELECTRICIAN'].includes(
-              String(u.role || '').toUpperCase()
-            )
+            [
+              'MECHANIC',
+              'SERVICE_MECHANIC',
+              'SENIOR_MECHANIC',
+              'ELECTRICIAN',
+              'SENIOR_ELECTRICIAN',
+              'EDP',
+              'EDP_STAFF',
+              'EDP_MANAGER',
+              'MANAGER',
+              'STAFF',
+            ].includes(String(u.role || '').toUpperCase())
           );
           setUsers(techs);
           if (techs.length > 0 && !testTargetMechanic) {

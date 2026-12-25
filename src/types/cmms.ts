@@ -303,7 +303,11 @@ export type UserRole =
   | 'SERVICE_MECHANIC'
   | 'SENIOR_ELECTRICIAN'
   | 'ELECTRICIAN'
+  | 'EDP_MANAGER'
+  | 'EDP_STAFF'
   | 'EDP'
+  | 'MANAGER'
+  | 'STAFF'
   | 'STORE_PERSON'
   | 'ASSET_MANAGER'
   | (string & {});

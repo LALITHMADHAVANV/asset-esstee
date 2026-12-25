@@ -285,8 +285,15 @@ export function getUserAllowedCategories(
     return normalizedList as MainAssetCategory[];
   }
   const roleStr = String(user.role || '').trim().toUpperCase();
-  if (roleStr === 'EDP') {
+  const deptStr = String(user.department || '').trim().toLowerCase();
+  if (roleStr === 'EDP' || roleStr === 'EDP_STAFF' || roleStr === 'EDP_MANAGER') {
     return ['APPLIANCES'];
+  }
+  if ((roleStr === 'MANAGER' || roleStr === 'STAFF') && deptStr === 'edp') {
+    return ['APPLIANCES'];
+  }
+  if ((roleStr === 'MANAGER' || roleStr === 'STAFF') && deptStr.includes('electrical')) {
+    return ['UTILITY'];
   }
   return 'ALL';
 }

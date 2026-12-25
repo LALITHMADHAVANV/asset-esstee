@@ -375,7 +375,6 @@ export function ScanModal({
                   value={faultType}
                   onChange={(e) => setFaultType(e.target.value)}
                   required
-                  placeholder="Enter fault type..."
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-slate-800 focus:bg-white transition"
                 />
               </div>

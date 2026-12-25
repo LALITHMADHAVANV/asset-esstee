@@ -74,6 +74,7 @@ import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/uni
 import { normalizeRole } from '@/lib/constants/roles';
 
 import { resolveWorkTrade, resolveUserTrade, getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
+import { isDepartmentManagerRole, isDepartmentStaffRole } from '@/lib/constants/roles';
 
 // Available factory technicians with assigned plant units for smart unit-targeted dispatch
 export interface TechnicianRosterItem {
@@ -202,7 +203,9 @@ export default function NotificationsPage() {
           role.includes('ELEC') ||
           role.includes('EDP') ||
           role.includes('TECH') ||
-          role.includes('MAINT')
+          role.includes('MAINT') ||
+          role === 'MANAGER' ||
+          role === 'STAFF'
         );
       })
       .map((u) => {
@@ -309,10 +312,10 @@ export default function NotificationsPage() {
       });
       const targetRoles: UserRole[] =
         targetTrade === 'EDP'
-          ? ['EDP', 'ADMIN', 'ASSET_MANAGER']
+          ? ['EDP_STAFF', 'EDP_MANAGER', 'EDP', 'STAFF', 'MANAGER', 'ADMIN', 'ASSET_MANAGER']
           : targetTrade === 'ELECTRICIAN'
             ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'ADMIN', 'ASSET_MANAGER']
-            : ['MECHANIC', 'SENIOR_MECHANIC', 'ADMIN', 'ASSET_MANAGER'];
+            : ['MECHANIC', 'SENIOR_MECHANIC', 'MANAGER', 'STAFF', 'ADMIN', 'ASSET_MANAGER'];
 
       if (isOver5Mins) {
         list.push({
@@ -403,10 +406,10 @@ export default function NotificationsPage() {
         });
         const targetRoles: UserRole[] =
           targetTrade === 'EDP'
-            ? ['EDP', 'ADMIN', 'ASSET_MANAGER']
+            ? ['EDP_STAFF', 'EDP_MANAGER', 'EDP', 'STAFF', 'MANAGER', 'ADMIN', 'ASSET_MANAGER']
             : targetTrade === 'ELECTRICIAN'
               ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'ADMIN', 'ASSET_MANAGER']
-              : ['MECHANIC', 'SENIOR_MECHANIC', 'ADMIN', 'ASSET_MANAGER'];
+              : ['MECHANIC', 'SENIOR_MECHANIC', 'MANAGER', 'STAFF', 'ADMIN', 'ASSET_MANAGER'];
 
         const statusPrefix = isInProgress
           ? '🔧 PPM In Progress'
@@ -551,27 +554,12 @@ export default function NotificationsPage() {
       ) {
         return true;
       }
-      if (currentRole === 'MECHANIC') {
+      if (isDepartmentStaffRole(currentRole)) {
+        const myTrade = resolveUserTrade(currentRole, user?.department);
         return (
-          item.targetTrade === 'MECHANIC' ||
+          item.targetTrade === myTrade ||
           item.targetTrade === 'ALL' ||
-          (Array.isArray(item.targetRoles) && item.targetRoles.includes('MECHANIC')) ||
-          item.targetRoles === 'ALL'
-        );
-      }
-      if (currentRole === 'ELECTRICIAN') {
-        return (
-          item.targetTrade === 'ELECTRICIAN' ||
-          item.targetTrade === 'ALL' ||
-          (Array.isArray(item.targetRoles) && item.targetRoles.includes('ELECTRICIAN')) ||
-          item.targetRoles === 'ALL'
-        );
-      }
-      if (currentRole === 'EDP') {
-        return (
-          item.targetTrade === 'EDP' ||
-          item.targetTrade === 'ALL' ||
-          (Array.isArray(item.targetRoles) && item.targetRoles.includes('EDP')) ||
+          (Array.isArray(item.targetRoles) && item.targetRoles.includes(currentRole)) ||
           item.targetRoles === 'ALL'
         );
       }
@@ -582,12 +570,24 @@ export default function NotificationsPage() {
           item.targetRoles === 'ALL'
         );
       }
-      if (currentRole === 'SENIOR_MECHANIC' || currentRole === 'SENIOR_ELECTRICIAN') {
+      if (isDepartmentManagerRole(currentRole)) {
+        const allowed = getUserAllowedCategories(user);
+        if (allowed !== 'ALL' && item.machineId) {
+          const m = machines.find(
+            (x) => textValue(x.id).toLowerCase() === textValue(item.machineId).toLowerCase()
+          );
+          if (m && !isCategoryAllowedForUser(user, m)) return false;
+        }
         return (
           item.category === 'UNATTENDED_5M' ||
           item.category === 'BREAKDOWN_WARNING' ||
           item.category === 'PPM_OVERDUE' ||
-          (Array.isArray(item.targetRoles) && (item.targetRoles.includes('SENIOR_MECHANIC') || item.targetRoles.includes('SENIOR_ELECTRICIAN')))
+          (Array.isArray(item.targetRoles) &&
+            (item.targetRoles.includes(currentRole) ||
+              item.targetRoles.includes('SENIOR_MECHANIC') ||
+              item.targetRoles.includes('SENIOR_ELECTRICIAN') ||
+              item.targetRoles.includes('EDP_MANAGER') ||
+              item.targetRoles.includes('MANAGER')))
         );
       }
       if (currentRole === 'CEO') {
@@ -746,19 +746,16 @@ export default function NotificationsPage() {
     showToast(`Cleared ${ids.length} notifications`, 'info');
   };
 
-  // Role checks: Admin and Senior Mechanic supervise and assign
+  // Role checks: Admin and Department Managers supervise and assign
   const isSupervisorOrAdmin =
     currentRole === 'ADMIN' ||
-    currentRole === 'SENIOR_MECHANIC' ||
-    currentRole === 'SENIOR_ELECTRICIAN' ||
+    isDepartmentManagerRole(currentRole) ||
     currentRole === 'CEO' ||
-    currentRole === 'ASSET_MANAGER';
+    currentRole === 'ASSET_MANAGER' ||
+    currentRole === 'HEAD_MECHANIC_MANAGER';
 
-  // Only line floor mechanics, electricians & EDP engineers can attend directly on the floor
-  const canAttendDirectly =
-    currentRole === 'MECHANIC' ||
-    currentRole === 'ELECTRICIAN' ||
-    currentRole === 'EDP';
+  // Only line floor mechanics, electricians, EDP & department staff attend directly on the floor
+  const canAttendDirectly = isDepartmentStaffRole(currentRole);
 
   const handleStartPPMFromNotification = async (ppm: PPMSchedule) => {
     try {

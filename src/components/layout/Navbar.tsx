@@ -214,8 +214,14 @@ export function Navbar() {
         ];
       }
 
-      // 3. MECHANIC, ELECTRICIAN & EDP (Floor Technicians)
-      if (currentRole === 'MECHANIC' || currentRole === 'ELECTRICIAN' || currentRole === 'EDP') {
+      // 3. Floor & Department Staff
+      if (
+        currentRole === 'MECHANIC' ||
+        currentRole === 'ELECTRICIAN' ||
+        currentRole === 'EDP' ||
+        currentRole === 'EDP_STAFF' ||
+        currentRole === 'STAFF'
+      ) {
         return [
           {
             label: 'My Floor Overview',
@@ -249,8 +255,13 @@ export function Navbar() {
         ];
       }
 
-      // 4. SENIOR_MECHANIC & SENIOR_ELECTRICIAN (Workshop & Floor Supervisors)
-      if (currentRole === 'SENIOR_MECHANIC' || currentRole === 'SENIOR_ELECTRICIAN') {
+      // 4. Department Managers & Supervisors
+      if (
+        currentRole === 'SENIOR_MECHANIC' ||
+        currentRole === 'SENIOR_ELECTRICIAN' ||
+        currentRole === 'EDP_MANAGER' ||
+        currentRole === 'MANAGER'
+      ) {
         return [
           {
             label: 'Supervisor Desk',
@@ -437,8 +448,15 @@ export function Navbar() {
         return 'bg-amber-500 text-slate-950 font-bold';
       case 'ELECTRICIAN':
         return 'bg-amber-400 text-slate-950 font-bold';
+      case 'EDP_MANAGER':
+        return 'bg-violet-600 text-white font-bold';
+      case 'EDP_STAFF':
       case 'EDP':
         return 'bg-violet-500 text-white font-bold';
+      case 'MANAGER':
+        return 'bg-sky-600 text-white font-bold';
+      case 'STAFF':
+        return 'bg-teal-600 text-white font-bold';
       case 'STORE_PERSON':
         return 'bg-emerald-600 text-white';
       default:
@@ -461,8 +479,15 @@ export function Navbar() {
         return 'Mechanic Service Workbench';
       case 'ELECTRICIAN':
         return 'Electrical Service Workbench';
+      case 'EDP_MANAGER':
+        return 'EDP Manager Desk';
+      case 'EDP_STAFF':
       case 'EDP':
         return 'EDP Appliances Workbench';
+      case 'MANAGER':
+        return 'Department Manager Desk';
+      case 'STAFF':
+        return 'Department Staff Workbench';
       case 'STORE_PERSON':
         return 'Central Stores & Tool Crib';
       default:
@@ -487,8 +512,15 @@ export function Navbar() {
         return 'Line Mechanic';
       case 'ELECTRICIAN':
         return 'Plant Electrician';
+      case 'EDP_MANAGER':
+        return 'EDP Manager';
+      case 'EDP_STAFF':
       case 'EDP':
-        return 'EDP & Appliances';
+        return 'EDP Staff';
+      case 'MANAGER':
+        return 'Department Manager';
+      case 'STAFF':
+        return 'Department Staff';
       default:
         return currentRole.toLowerCase().replace(/_/g, ' ');
     }

@@ -153,14 +153,18 @@ export default function UserKpiPage() {
     techUsers.forEach((u) => {
       const key = textValue(u.name).toLowerCase().trim();
       const roleUpper = String(u.role || '').toUpperCase();
-      const isEdp = roleUpper === 'EDP' || String(u.department || '').trim().toLowerCase() === 'edp';
-      const isElec = !isEdp && roleUpper.includes('ELECTRICIAN');
+      const deptLower = String(u.department || '').trim().toLowerCase();
+      const isEdp = roleUpper.includes('EDP') || deptLower === 'edp';
+      const isElec = !isEdp && (roleUpper.includes('ELECTRICIAN') || deptLower.includes('electrical'));
       const isTech =
         isEdp ||
+        isElec ||
         u.role === 'MECHANIC' ||
         u.role === 'SENIOR_MECHANIC' ||
         u.role === 'ELECTRICIAN' ||
-        u.role === 'SENIOR_ELECTRICIAN';
+        u.role === 'SENIOR_ELECTRICIAN' ||
+        u.role === 'MANAGER' ||
+        u.role === 'STAFF';
 
       if (isTech || !staffPool.has(key)) {
         staffPool.set(key, {

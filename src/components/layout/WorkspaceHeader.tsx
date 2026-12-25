@@ -23,8 +23,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
-import { canAccessRoute, normalizeRole } from '@/lib/constants/roles';
-import { resolveWorkTrade, isCategoryAllowedForUser, getUserAllowedCategories } from '@/lib/constants/departments';
+import { canAccessRoute, isDepartmentStaffRole, normalizeRole } from '@/lib/constants/roles';
+import { resolveWorkTrade, resolveUserTrade, isCategoryAllowedForUser, getUserAllowedCategories } from '@/lib/constants/departments';
 import {
   getFactoryUnitsFromSettings,
   isUserAdmin,
@@ -290,12 +290,9 @@ export function WorkspaceHeader() {
         faultDetails: p.technicianNotes,
       });
 
-      if (currentRole === 'MECHANIC' && assignedLower && !isAssignedToMe) return;
-      if (currentRole === 'MECHANIC' && !assignedLower && workTrade !== 'MECHANIC') return;
-      if (currentRole === 'ELECTRICIAN' && assignedLower && !isAssignedToMe) return;
-      if (currentRole === 'ELECTRICIAN' && !assignedLower && workTrade !== 'ELECTRICIAN') return;
-      if (currentRole === 'EDP' && assignedLower && !isAssignedToMe) return;
-      if (currentRole === 'EDP' && !assignedLower && workTrade !== 'EDP') return;
+      const userTrade = resolveUserTrade(user?.role, user?.department);
+      if (isDepartmentStaffRole(currentRole) && assignedLower && !isAssignedToMe) return;
+      if (isDepartmentStaffRole(currentRole) && !assignedLower && workTrade !== userTrade) return;
 
       const due = new Date(p.nextDue);
       due.setHours(0, 0, 0, 0);
@@ -352,11 +349,8 @@ export function WorkspaceHeader() {
         faultCategory: r.faultCategory,
         faultDetails: r.faultDetails,
       });
-      if (
-        (currentRole === 'MECHANIC' && workTrade !== 'MECHANIC') ||
-        (currentRole === 'ELECTRICIAN' && workTrade !== 'ELECTRICIAN') ||
-        (currentRole === 'EDP' && workTrade !== 'EDP')
-      ) {
+      const userTrade = resolveUserTrade(user?.role, user?.department);
+      if (isDepartmentStaffRole(currentRole) && workTrade !== userTrade) {
         return;
       }
       const id = `rep-${r.id}`;

@@ -208,7 +208,17 @@ export function SeniorMechanicDashboard({
       .then((data) => {
         if (data.users && Array.isArray(data.users)) {
           const techs = data.users.filter((u: any) =>
-            ['MECHANIC', 'SENIOR_MECHANIC', 'ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'EDP'].includes(u.role)
+            [
+              'MECHANIC',
+              'SENIOR_MECHANIC',
+              'ELECTRICIAN',
+              'SENIOR_ELECTRICIAN',
+              'EDP',
+              'EDP_STAFF',
+              'EDP_MANAGER',
+              'MANAGER',
+              'STAFF',
+            ].includes(String(u.role || '').toUpperCase())
           );
           if (techs.length > 0) {
             setRegisteredTechs(techs.map(userToMechanicDuty));

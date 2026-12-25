@@ -33,7 +33,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
-import { canAccessRoute, normalizeRole } from '@/lib/constants/roles';
+import {
+  canAccessRoute,
+  isDepartmentManagerRole,
+  isDepartmentStaffRole,
+  normalizeRole,
+} from '@/lib/constants/roles';
 import { formatCategoryScopeLabel, isOverallCategoryAdmin } from '@/lib/constants/departments';
 import {
   subscribeParts,
@@ -260,8 +265,8 @@ export function Sidebar() {
         ];
       }
 
-      // 2. SENIOR_MECHANIC & SENIOR_ELECTRICIAN
-      if (currentRole === 'SENIOR_MECHANIC' || currentRole === 'SENIOR_ELECTRICIAN') {
+      // 2. Department Managers & Supervisors
+      if (isDepartmentManagerRole(currentRole)) {
         return [
           {
             items: [
@@ -306,13 +311,8 @@ export function Sidebar() {
         ];
       }
 
-      // 3. MECHANIC, SERVICE_MECHANIC, ELECTRICIAN & EDP
-      if (
-        currentRole === 'MECHANIC' ||
-        currentRole === 'SERVICE_MECHANIC' ||
-        currentRole === 'ELECTRICIAN' ||
-        currentRole === 'EDP'
-      ) {
+      // 3. Floor & Department Staff (MECHANIC, SERVICE_MECHANIC, ELECTRICIAN, EDP, EDP_STAFF, STAFF)
+      if (isDepartmentStaffRole(currentRole)) {
         return [
           {
             items: [
@@ -439,7 +439,9 @@ export function Sidebar() {
   const userInitial = useMemo(() => {
     if (user?.name) return user.name.charAt(0).toUpperCase();
     if (currentRole === 'CEO') return 'C';
-    if (currentRole === 'EDP') return 'E';
+    if (currentRole === 'EDP' || currentRole === 'EDP_STAFF' || currentRole === 'EDP_MANAGER') return 'E';
+    if (currentRole === 'MANAGER') return 'M';
+    if (currentRole === 'STAFF') return 'S';
     return 'A';
   }, [currentRole, user]);
 
@@ -465,7 +467,10 @@ export function Sidebar() {
     if (currentRole === 'SERVICE_MECHANIC') return 'Service Mechanic';
     if (currentRole === 'MECHANIC') return 'Line Mechanic';
     if (currentRole === 'ELECTRICIAN') return 'Plant Electrician';
-    if (currentRole === 'EDP') return 'EDP & Appliances';
+    if (currentRole === 'EDP_MANAGER') return 'EDP Manager';
+    if (currentRole === 'EDP' || currentRole === 'EDP_STAFF') return 'EDP Staff';
+    if (currentRole === 'MANAGER') return `${user?.department || 'Department'} Manager`;
+    if (currentRole === 'STAFF') return `${user?.department || 'Department'} Staff`;
     return currentRole?.toLowerCase().replace(/_/g, ' ') || 'Staff';
   }, [currentRole, user]);
 
