@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import type { Collection, Document } from 'mongodb';
 import type { Machine } from '@/types/cmms';
 import { ASSET_CATEGORIES } from '@/lib/machineCatalog';
+import { getDefaultDepartmentForCategory } from '@/lib/constants/departments';
 
 export const ASSET_IMPORT_COLUMNS = ['id', 'name', 'category', 'brand', 'model', 'serialNo', 'type', 'purchaseDate', 'cost', 'unit', 'zone', 'currentLine', 'stationNo', 'status'];
 export const ASSET_IMPORT_HEADERS = ['Category', 'Asset Variety', 'Brand', 'Asset ID', 'Model', 'Installation Date', 'Cost', 'Unit', 'Location', 'Serial No.'];
@@ -105,8 +106,9 @@ export async function readAssetImport(file: File) {
       const cost = values.cost && values.cost !== '-' ? Number(values.cost.replace(/[,?\s]/g, '')) : 0;
       if (!Number.isFinite(cost) || cost < 0) throw new AssetImportError('Cost must be a non-negative number.');
       const type = required(values.type, 'Asset type');
+      const department = getDefaultDepartmentForCategory(category, type, id);
       rows.push({ row, asset: { id, name: values.name || [brand, values.model || type].join(' '), category, brand, model: isMachine && values.model === '-' ? '' : (values.model || ''),
-        serialNo, serialNumber: serialNo, type, typeName: type, purchaseDate: !isMachine && values.purchaseDate === '-' ? '-' : purchaseDate(values.purchaseDate || ''), cost,
+        serialNo, serialNumber: serialNo, type, typeName: type, department, purchaseDate: !isMachine && values.purchaseDate === '-' ? '-' : purchaseDate(values.purchaseDate || ''), cost,
         unit: values.unit || '', zone: values.zone || '', area: values.zone || values.unit || '', currentLine: values.currentLine || (isMachine ? 'Line 01' : ''),
         stationNo: values.stationNo || serialNo, status, totalDowntimeMinutes: 0 } as Machine });
     } catch (error) {

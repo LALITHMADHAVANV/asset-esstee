@@ -42,6 +42,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
 import { matchesUnit, isUserAdmin, getFactoryUnitsFromSettings } from '@/lib/constants/units';
 import { normalizeRole, isTechnicalRole, canManageOperations } from '@/lib/constants/roles';
+import { getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
 import { MONTHLY_PPM_ACTIVITIES, SIX_MONTH_PPM_EXTRA_ACTIVITY } from '@/lib/ppmChecklist';
 import { textValue } from '@/lib/textValue';
 
@@ -423,33 +424,39 @@ export default function PPMSchedulerPage() {
     }
   }, [canSwitchUnits, user?.unit, setSelectedUnit]);
 
-  // 3. Unit Scoping
+  // 3. Unit & Category Scoping
+  const hasCategoryRestriction = getUserAllowedCategories(user) !== 'ALL';
+
   const scopedMachines = useMemo(() => {
-    if (hasAllUnitsAccess(selectedUnit)) return machines;
-    return machines.filter((m) => matchesUnit(m.unit, selectedUnit));
-  }, [machines, selectedUnit]);
+    const unitList = hasAllUnitsAccess(selectedUnit)
+      ? machines
+      : machines.filter((m) => matchesUnit(m.unit, selectedUnit));
+    return hasCategoryRestriction
+      ? unitList.filter((m) => isCategoryAllowedForUser(user, m))
+      : unitList;
+  }, [machines, selectedUnit, hasCategoryRestriction, user]);
 
   const scopedMachineIdSet = useMemo(() => {
     return new Set(scopedMachines.map((m) => textValue(m.id).trim().toUpperCase()));
   }, [scopedMachines]);
 
   const scopedPpm = useMemo(() => {
-    if (hasAllUnitsAccess(selectedUnit)) return ppmSchedules;
-    return ppmSchedules.filter(
-      (p) =>
-        scopedMachineIdSet.has(textValue(p.machineId).trim().toUpperCase()) ||
-        matchesUnit(p.unit, selectedUnit)
-    );
-  }, [ppmSchedules, selectedUnit, scopedMachineIdSet]);
+    if (hasAllUnitsAccess(selectedUnit) && !hasCategoryRestriction) return ppmSchedules;
+    return ppmSchedules.filter((p) => {
+      const idMatch = scopedMachineIdSet.has(textValue(p.machineId).trim().toUpperCase());
+      if (hasCategoryRestriction) return idMatch;
+      return idMatch || matchesUnit(p.unit, selectedUnit);
+    });
+  }, [ppmSchedules, selectedUnit, scopedMachineIdSet, hasCategoryRestriction]);
 
   const scopedRepairs = useMemo(() => {
-    if (hasAllUnitsAccess(selectedUnit)) return repairs;
-    return repairs.filter(
-      (r) =>
-        scopedMachineIdSet.has(textValue(r.machineId).trim().toUpperCase()) ||
-        matchesUnit(r.unit, selectedUnit)
-    );
-  }, [repairs, selectedUnit, scopedMachineIdSet]);
+    if (hasAllUnitsAccess(selectedUnit) && !hasCategoryRestriction) return repairs;
+    return repairs.filter((r) => {
+      const idMatch = scopedMachineIdSet.has(textValue(r.machineId).trim().toUpperCase());
+      if (hasCategoryRestriction) return idMatch;
+      return idMatch || matchesUnit(r.unit, selectedUnit);
+    });
+  }, [repairs, selectedUnit, scopedMachineIdSet, hasCategoryRestriction]);
 
   // Auto-scroll effect respecting hover and prefers-reduced-motion
   useEffect(() => {
@@ -1710,7 +1717,9 @@ export default function PPMSchedulerPage() {
                       className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl font-semibold text-slate-700 outline-none"
                     >
                       <option value="ALL">All Categories</option>
-                      {ASSET_CATEGORY_OPTIONS.map((cat) => (
+                      {ASSET_CATEGORY_OPTIONS.filter((cat) =>
+                        isCategoryAllowedForUser(user, { category: cat.id })
+                      ).map((cat) => (
                         <option key={cat.id} value={cat.id}>
                           {cat.label}
                         </option>

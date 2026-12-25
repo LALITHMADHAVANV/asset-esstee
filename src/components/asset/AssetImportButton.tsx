@@ -5,7 +5,9 @@ import { createPortal } from 'react-dom';
 import { Download, Loader2, Upload, X } from 'lucide-react';
 import { apiFetch, fetchMachinesOnce } from '@/lib/services/cmmsService';
 import { useToast } from '@/context/ToastContext';
+import { useAuth } from '@/context/AuthContext';
 import { ASSET_CATEGORIES } from '@/lib/machineCatalog';
+import { isCategoryAllowedForUser } from '@/lib/constants/departments';
 import type { AssetCategory } from '@/types/cmms';
 
 type Preview = { total: number; errors: Array<{ row: number; message: string }>; rows: Array<{ row: number; exists: boolean; asset: { id: string; name?: string; brand: string; unit?: string; cost: number } }> };
@@ -13,6 +15,10 @@ type ImportResult = { imported: number; skipped: number; errors: Array<{ row: nu
 
 export function AssetImportButton({ category = 'MACHINE' }: { category?: AssetCategory }) {
   const id = useId(), { showToast } = useToast();
+  const { user } = useAuth();
+  const allowedImportCategories = ASSET_CATEGORIES.filter((item) =>
+    isCategoryAllowedForUser(user, { category: item.id })
+  );
   const [open, setOpen] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -64,7 +70,7 @@ export function AssetImportButton({ category = 'MACHINE' }: { category?: AssetCa
             <p className="text-sm text-slate-700">Download a template and replace the example row with your assets. Existing asset IDs will be skipped.</p>
             <label className="block text-xs font-semibold text-slate-700">Template category
               <select value={templateCategory} disabled={busy} onChange={event => setTemplateCategory(event.target.value as AssetCategory)} className="mt-1 block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
-                {ASSET_CATEGORIES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {allowedImportCategories.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
             </label>
             <div className="flex flex-wrap gap-2">{['xlsx', 'csv'].map(format => <button key={format} type="button" disabled={busy} onClick={() => template(format)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-700 bg-white border border-slate-200 px-3 py-2 rounded-lg disabled:opacity-50"><Download className="w-3.5 h-3.5" />{format === 'xlsx' ? 'Excel template' : 'CSV template'}</button>)}</div>

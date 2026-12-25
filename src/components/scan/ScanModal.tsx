@@ -138,6 +138,11 @@ export function ScanModal({
   const handleBreakdownSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentMachine) return;
+    const trimmedFault = faultType.trim();
+    if (!trimmedFault) {
+      showToast('Please enter a fault type', 'warning');
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -165,7 +170,7 @@ export function ScanModal({
         line: (currentMachine.area || currentMachine.currentLine) as FloorLine,
         reportedAt: new Date().toISOString(),
         reportedBy: `${user?.name || 'Operator'} (${user?.title || 'Floor'})`,
-        faultCategory: faultType,
+        faultCategory: trimmedFault,
         faultDetails: faultNotes.trim() || 'Reported from floor terminal via QR tag scan.',
         urgency,
         attendedBy: selectedMechanic.trim() || null,
@@ -376,152 +381,96 @@ export function ScanModal({
           {activeTab === 'report' && (
             <form onSubmit={handleBreakdownSubmit} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Specific Asset Fault or Defect *
-                </label>
-                <select
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="scan-modal-fault-type" className="block text-xs font-semibold text-slate-600">
+                    Specific Asset Fault or Defect *
+                  </label>
+                  {faultType && (
+                    <button
+                      type="button"
+                      onClick={() => setFaultType('')}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                    >
+                      Clear &amp; type
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="scan-modal-fault-type"
+                  type="text"
                   value={faultType}
                   onChange={(e) => setFaultType(e.target.value)}
                   required
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-slate-800"
-                >
+                  list="scan-modal-fault-options"
+                  placeholder="Type fault type or pick a suggestion..."
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 outline-none text-slate-800 focus:bg-white transition"
+                />
+                <datalist id="scan-modal-fault-options">
                   {currentMachine?.category === 'TABLE' ? (
                     <>
-                      <option value="Table Top Surface Damaged / Splintered Laminate">
-                        Table Top Surface Damaged / Splintered Laminate
-                      </option>
-                      <option value="K-Stand Iron Base Shaking / Leg Leveler Broken">
-                        K-Stand Iron Base Shaking / Leg Leveler Broken
-                      </option>
-                      <option value="Waste Chute / Vacuum Fabric Cutout Blocked">
-                        Waste Chute / Vacuum Fabric Cutout Blocked
-                      </option>
-                      <option value="Embedded Metric Rule Peeling or Worn Off">
-                        Embedded Metric Rule Peeling or Worn Off
-                      </option>
+                      <option value="Table Top Surface Damaged / Splintered Laminate" />
+                      <option value="K-Stand Iron Base Shaking / Leg Leveler Broken" />
+                      <option value="Waste Chute / Vacuum Fabric Cutout Blocked" />
+                      <option value="Embedded Metric Rule Peeling or Worn Off" />
                     </>
                   ) : currentMachine?.category === 'CHAIR' ? (
                     <>
-                      <option value="Hydraulic Gas-Lift Cylinder Sinking Under Weight">
-                        Hydraulic Gas-Lift Cylinder Sinking Under Weight
-                      </option>
-                      <option value="Castor Wheel Broken / Stiff Swivel Movement">
-                        Castor Wheel Broken / Stiff Swivel Movement
-                      </option>
-                      <option value="Lumbar Backrest Support Loose / Bolt Sheared">
-                        Lumbar Backrest Support Loose / Bolt Sheared
-                      </option>
-                      <option value="Seat Foam Compressed / Fabric Torn">
-                        Seat Foam Compressed / Fabric Torn
-                      </option>
+                      <option value="Hydraulic Gas-Lift Cylinder Sinking Under Weight" />
+                      <option value="Castor Wheel Broken / Stiff Swivel Movement" />
+                      <option value="Lumbar Backrest Support Loose / Bolt Sheared" />
+                      <option value="Seat Foam Compressed / Fabric Torn" />
                     </>
                   ) : currentMachine?.category === 'FURNITURE' ? (
                     <>
-                      <option value="Furniture Structural / Mounting Damage">
-                        Furniture Structural / Mounting Damage
-                      </option>
-                      <option value="Furniture Surface / Finish Damage">
-                        Furniture Surface / Finish Damage
-                      </option>
-                      <option value="Furniture Drawer / Door / Lock Fault">
-                        Furniture Drawer / Door / Lock Fault
-                      </option>
+                      <option value="Furniture Structural / Mounting Damage" />
+                      <option value="Furniture Surface / Finish Damage" />
+                      <option value="Furniture Drawer / Door / Lock Fault" />
                     </>
                   ) : currentMachine?.category === 'VEHICLE' ? (
                     <>
-                      <option value="Vehicle Engine / Drive System Fault">
-                        Vehicle Engine / Drive System Fault
-                      </option>
-                      <option value="Vehicle Battery / Electrical Fault">
-                        Vehicle Battery / Electrical Fault
-                      </option>
-                      <option value="Vehicle Brake / Steering / Tire Fault">
-                        Vehicle Brake / Steering / Tire Fault
-                      </option>
+                      <option value="Vehicle Engine / Drive System Fault" />
+                      <option value="Vehicle Battery / Electrical Fault" />
+                      <option value="Vehicle Brake / Steering / Tire Fault" />
                     </>
                   ) : currentMachine?.category === 'APPLIANCES' ? (
                     <>
-                      <option value="Appliance Power Supply / Control Fault">
-                        Appliance Power Supply / Control Fault
-                      </option>
-                      <option value="Appliance Motor / Pump / Fan Fault">
-                        Appliance Motor / Pump / Fan Fault
-                      </option>
-                      <option value="Appliance Heating / Cooling Fault">
-                        Appliance Heating / Cooling Fault
-                      </option>
+                      <option value="Appliance Power Supply / Control Fault" />
+                      <option value="Appliance Motor / Pump / Fan Fault" />
+                      <option value="Appliance Heating / Cooling Fault" />
                     </>
                   ) : currentMachine?.category === 'LIGHT' || currentMachine?.type?.startsWith('LIGHT') || currentMachine?.id?.startsWith('LGT') ? (
                     <>
-                      <option value="Overhead LED Driver Ballast Flickering">
-                        Overhead LED Driver Ballast Flickering
-                      </option>
-                      <option value="Needle Task Lamp Gooseneck Loose / Drifting">
-                        Needle Task Lamp Gooseneck Loose / Drifting
-                      </option>
-                      <option value="Complete Fixture Darkness / Phase Circuit Fault">
-                        Complete Fixture Darkness / Phase Circuit Fault
-                      </option>
-                      <option value="Diffuser Shield Cracked / High Glare">
-                        Diffuser Shield Cracked / High Glare
-                      </option>
+                      <option value="Overhead LED Driver Ballast Flickering" />
+                      <option value="Needle Task Lamp Gooseneck Loose / Drifting" />
+                      <option value="Complete Fixture Darkness / Phase Circuit Fault" />
+                      <option value="Diffuser Shield Cracked / High Glare" />
                     </>
                   ) : currentMachine?.category === 'FAN' || currentMachine?.type?.startsWith('FAN') || currentMachine?.id?.startsWith('FAN') ? (
                     <>
-                      <option value="Ceiling Downrod Vibration / Blade Angle Imbalance">
-                        Ceiling Downrod Vibration / Blade Angle Imbalance
-                      </option>
-                      <option value="Dry Bearing Grinding Noise / Screeching">
-                        Dry Bearing Grinding Noise / Screeching
-                      </option>
-                      <option value="Motor Thermal Overload / Trips Breaker">
-                        Motor Thermal Overload / Trips Breaker
-                      </option>
-                      <option value="Exhaust Blower Duct Blocked with Cotton Lint">
-                        Exhaust Blower Duct Blocked with Cotton Lint
-                      </option>
+                      <option value="Ceiling Downrod Vibration / Blade Angle Imbalance" />
+                      <option value="Dry Bearing Grinding Noise / Screeching" />
+                      <option value="Motor Thermal Overload / Trips Breaker" />
+                      <option value="Exhaust Blower Duct Blocked with Cotton Lint" />
                     </>
                   ) : currentMachine?.category === 'UTILITY' ? (
                     <>
-                      <option value="Steam Pressure Drop Below Operating 4 Bar">
-                        Steam Pressure Drop Below Operating 4 Bar
-                      </option>
-                      <option value="Compressor Air Leak / Drain Solenoid Stuck">
-                        Compressor Air Leak / Drain Solenoid Stuck
-                      </option>
-                      <option value="Pressure Relief Safety Valve Discharging">
-                        Pressure Relief Safety Valve Discharging
-                      </option>
-                      <option value="Safety Unit Inspection Tag Expired / Low Pressure">
-                        Safety Unit Inspection Tag Expired / Low Pressure
-                      </option>
+                      <option value="Steam Pressure Drop Below Operating 4 Bar" />
+                      <option value="Compressor Air Leak / Drain Solenoid Stuck" />
+                      <option value="Pressure Relief Safety Valve Discharging" />
+                      <option value="Safety Unit Inspection Tag Expired / Low Pressure" />
                     </>
                   ) : (
                     <>
-                      <option value="Skipping Stitches / Looper Timing Misalignment">
-                        Skipping Stitches / Looper Timing Misalignment
-                      </option>
-                      <option value="Frequent Needle Breakage">
-                        Frequent Needle Breakage (Deflection / Feed clash)
-                      </option>
-                      <option value="Thread Tension / Puckering">
-                        Thread Tension / Seam Puckering (Birdnesting)
-                      </option>
-                      <option value="Motor Error / E-07 Controller">
-                        Motor / Direct-Drive Controller Error Code
-                      </option>
-                      <option value="Oil Reservoir Leakage">
-                        Oil Reservoir Leakage / Siphon Failure
-                      </option>
-                      <option value="Bobbin Winder / Cutter Jam">
-                        Under-bed Thread Trimmer (UTT) / Cutter Jam
-                      </option>
-                      <option value="Severe Noise & Vibration">
-                        Severe Head Noise & Bearing Vibration
-                      </option>
+                      <option value="Skipping Stitches / Looper Timing Misalignment" />
+                      <option value="Frequent Needle Breakage" />
+                      <option value="Thread Tension / Puckering" />
+                      <option value="Motor Error / E-07 Controller" />
+                      <option value="Oil Reservoir Leakage" />
+                      <option value="Bobbin Winder / Cutter Jam" />
+                      <option value="Severe Noise & Vibration" />
                     </>
                   )}
-                </select>
+                </datalist>
               </div>
 
               {/* Assign to Mechanic Dropdown across All Units */}

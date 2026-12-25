@@ -34,6 +34,9 @@ export function normalizeRole(role?: string | null): UserRole {
   ) {
     return 'SENIOR_MECHANIC';
   }
+  if (clean.includes('EDP') || clean.includes('APPLIANCE')) {
+    return 'EDP';
+  }
   if (clean.includes('ELEC')) {
     return 'ELECTRICIAN';
   }
@@ -53,6 +56,7 @@ const TECHNICAL_ROLES = new Set<string>([
   'SERVICE_MECHANIC',
   'SENIOR_ELECTRICIAN',
   'ELECTRICIAN',
+  'EDP',
 ]);
 
 const OPERATIONS_MANAGER_ROLES = new Set<string>([
@@ -127,8 +131,8 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
     return storeAllowed.some((r) => cleanPath === r || cleanPath.startsWith(`${r}/`));
   }
 
-  // 3. MECHANIC, SERVICE_MECHANIC & ELECTRICIAN permissions
-  if (role === 'MECHANIC' || role === 'SERVICE_MECHANIC' || role === 'ELECTRICIAN') {
+  // 3. MECHANIC, SERVICE_MECHANIC, ELECTRICIAN & EDP permissions
+  if (role === 'MECHANIC' || role === 'SERVICE_MECHANIC' || role === 'ELECTRICIAN' || role === 'EDP') {
     const mechanicAllowed = [
       '/dashboard',
       '/assigned-repair',

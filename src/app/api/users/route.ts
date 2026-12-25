@@ -1,6 +1,7 @@
 import { reserveLoginIdentifiers } from '@/lib/loginIdentifiers';
 import { NextResponse } from 'next/server';
 import { getDatabase, TenantError } from '@/lib/mongodb';
+import { isOverallCategoryAdmin, normalizeCategoryScopeList } from '@/lib/constants/departments';
 import { UserProfile, UserRole } from '@/types/cmms';
 import { hashPassword } from '@/lib/auth';
 import { randomUUID } from 'node:crypto';
@@ -23,10 +24,31 @@ function getDefaultTitle(role: UserRole, companyName: string): string {
       return 'Senior Plant Electrician & Power Specialist';
     case 'ELECTRICIAN':
       return 'Industrial Plant Electrician';
+    case 'EDP':
+      return 'EDP & Appliances Specialist';
     case 'STORE_PERSON':
       return 'Tool Crib & Inventory Custodian';
     default:
       return `${companyName} Specialist`;
+  }
+}
+
+function getDefaultDepartment(role: UserRole): string {
+  switch (role) {
+    case 'EDP':
+      return 'EDP';
+    case 'ELECTRICIAN':
+    case 'SENIOR_ELECTRICIAN':
+      return 'Electrical Utilities';
+    case 'SENIOR_MECHANIC':
+      return 'Maintenance Workshop';
+    case 'MECHANIC':
+    case 'SERVICE_MECHANIC':
+      return 'Sewing Floor';
+    case 'STORE_PERSON':
+      return 'Tool Crib & Central Stores';
+    default:
+      return 'Floor Maintenance';
   }
 }
 
@@ -47,10 +69,11 @@ export async function GET(req: Request) {
         role: rawRole,
         title: data.title || getDefaultTitle(rawRole, db.companyName),
         phone: data.phone || '',
-        department: data.department || 'Floor Maintenance',
+        department: data.department || getDefaultDepartment(rawRole),
         employeeId: data.employeeId || '',
         unit: data.unit || 'All Units',
         zones: Array.isArray(data.zones) ? data.zones : (data.zone ? [data.zone] : []),
+        assignedCategories: normalizeCategoryScopeList(data.assignedCategories),
         company: db.companyName,
         companySlug: db.tenant,
         status: data.status || 'ACTIVE',
@@ -73,8 +96,14 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const db = await getDatabase(req);
+    if (!db.sessionUser || !isOverallCategoryAdmin(db.sessionUser)) {
+      return NextResponse.json(
+        { error: 'Overall Admin access (All Categories) is required to create or update users.' },
+        { status: 403 }
+      );
+    }
     const body = await req.json();
-    const { name, email, username, role, title, password, phone, department, employeeId, unit, zones } = body;
+    const { name, email, username, role, title, password, phone, department, employeeId, unit, zones, assignedCategories } = body;
 
     if (!name || !email || !role) {
       return NextResponse.json(
@@ -98,6 +127,7 @@ export async function POST(req: Request) {
     const finalTitle = title?.trim() || getDefaultTitle(cleanRole, db.companyName);
     const finalUnit = unit?.trim() || 'All Units';
     const finalZones = Array.isArray(zones) ? zones : (zones ? [zones] : []);
+    const finalCategories = normalizeCategoryScopeList(assignedCategories);
     const finalEmpId = employeeId?.trim() || `EMP-${randomUUID()}`;
     const uid = `USR-${randomUUID()}`;
 
@@ -115,10 +145,11 @@ export async function POST(req: Request) {
             title: finalTitle,
             passwordHash: hashedPassword,
             phone: phone?.trim() || '',
-            department: department?.trim() || '',
+            department: department?.trim() || getDefaultDepartment(cleanRole),
             employeeId: finalEmpId,
             unit: finalUnit,
             zones: finalZones,
+            assignedCategories: finalCategories,
             company: db.companyName,
             companySlug: db.tenant,
             updatedAt: new Date().toISOString(),
@@ -142,10 +173,11 @@ export async function POST(req: Request) {
       title: finalTitle,
       passwordHash: hashedPassword,
       phone: phone?.trim() || '',
-      department: department?.trim() || 'Floor Maintenance',
+      department: department?.trim() || getDefaultDepartment(cleanRole),
       employeeId: finalEmpId,
       unit: finalUnit,
       zones: finalZones,
+      assignedCategories: finalCategories,
       company: db.companyName,
       companySlug: db.tenant,
       status: 'ACTIVE',
@@ -168,6 +200,7 @@ export async function POST(req: Request) {
         employeeId: newUserDoc.employeeId,
         unit: newUserDoc.unit,
         zones: newUserDoc.zones,
+        assignedCategories: newUserDoc.assignedCategories,
       },
     });
   } catch (err: unknown) {
@@ -183,8 +216,14 @@ export async function POST(req: Request) {
 export async function PUT(req: Request) {
   try {
     const db = await getDatabase(req);
+    if (!db.sessionUser || !isOverallCategoryAdmin(db.sessionUser)) {
+      return NextResponse.json(
+        { error: 'Overall Admin access (All Categories) is required to modify user assignments.' },
+        { status: 403 }
+      );
+    }
     const body = await req.json();
-    const { uid, email, username, name, role, title, department, phone, employeeId, unit, zones, status, password } = body;
+    const { uid, email, username, name, role, title, department, phone, employeeId, unit, zones, assignedCategories, status, password } = body;
 
     if (!uid && !email) {
       return NextResponse.json({ error: 'User UID or email is required to update' }, { status: 400 });
@@ -221,6 +260,7 @@ export async function PUT(req: Request) {
     if (employeeId !== undefined) updateDoc.employeeId = employeeId.trim();
     if (unit !== undefined) updateDoc.unit = unit.trim();
     if (zones !== undefined) updateDoc.zones = Array.isArray(zones) ? zones : [zones];
+    if (assignedCategories !== undefined) updateDoc.assignedCategories = normalizeCategoryScopeList(assignedCategories);
     if (status !== undefined) updateDoc.status = status;
 
     if (password !== undefined && password !== '') {

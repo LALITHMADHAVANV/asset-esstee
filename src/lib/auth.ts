@@ -1,4 +1,5 @@
 import { canonicalCompanySlug } from './companyIdentity';
+import { normalizeCategoryScopeList } from './constants/departments';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { UserProfile, UserRole } from '@/types/cmms';
@@ -17,6 +18,8 @@ export interface SessionPayload {
   email: string;
   role: UserRole;
   name: string;
+  department?: string;
+  assignedCategories?: string[];
   companySlug: string;
   companyName: string;
   iat?: number;
@@ -104,6 +107,7 @@ export function sanitizeUserProfile(dbUser: any, companySlug: string, companyNam
     employeeId: dbUser.employeeId || '',
     unit: dbUser.unit || 'All Units',
     zones: Array.isArray(dbUser.zones) ? dbUser.zones : (dbUser.zone ? [dbUser.zone] : []),
+    assignedCategories: normalizeCategoryScopeList(dbUser.assignedCategories),
     company: companyName,
     companySlug: companySlug,
     status: dbUser.status || 'ACTIVE',

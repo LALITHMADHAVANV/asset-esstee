@@ -55,6 +55,7 @@ import {
   getAssetCategoryForType,
   AssetSubtypeDef,
 } from '@/lib/machineCatalog';
+import { getDefaultDepartmentForCategory, isCategoryAllowedForUser, getUserAllowedCategories, formatCategoryScopeLabel } from '@/lib/constants/departments';
 import { PDF_MACHINE_TYPES, PDF_MACHINE_MAKES } from '@/lib/constants/machineCatalog';
 
 export default function MachinesPage() {
@@ -64,7 +65,15 @@ export default function MachinesPage() {
   const [machines, setMachines] = useState<Machine[]>([]);
 
   // Asset Form State
+  const allowedAssetCategories = useMemo(
+    () => ASSET_CATEGORIES.filter((cat) => isCategoryAllowedForUser(user, { category: cat.id })),
+    [user]
+  );
   const [selectedCategory, setSelectedCategory] = useState<AssetCategory>('MACHINE');
+  const effectiveCategory = useMemo<AssetCategory>(() => {
+    if (allowedAssetCategories.some((c) => c.id === selectedCategory)) return selectedCategory;
+    return allowedAssetCategories[0]?.id || 'MACHINE';
+  }, [allowedAssetCategories, selectedCategory]);
 
   // User's assigned enterprise company from authenticated session
   const userCompany = useMemo(() => {
@@ -283,19 +292,19 @@ export default function MachinesPage() {
 
   // Current category definition
   const currentCategoryDef = useMemo(() => {
-    return ASSET_CATEGORIES.find((c) => c.id === selectedCategory) || ASSET_CATEGORIES[0];
-  }, [selectedCategory]);
+    return ASSET_CATEGORIES.find((c) => c.id === effectiveCategory) || ASSET_CATEGORIES[0];
+  }, [effectiveCategory]);
 
   // Subtypes for the current category including any user-added custom varieties
   const allSubtypesForCategory = useMemo(() => {
     const std = currentCategoryDef.subtypes;
-    const customs = customSubtypes.filter((s) => s.category === selectedCategory);
+    const customs = customSubtypes.filter((s) => s.category === effectiveCategory);
     return [...std, ...customs];
-  }, [currentCategoryDef, customSubtypes, selectedCategory]);
+  }, [currentCategoryDef, customSubtypes, effectiveCategory]);
 
   // Group subtypes for FURNITURE (Work Tables vs Chairs vs Custom)
   const furnitureGroups = useMemo(() => {
-    if (selectedCategory !== 'FURNITURE') return null;
+    if (effectiveCategory !== 'FURNITURE') return null;
     const tables = allSubtypesForCategory.filter(
       (s) => s.id.startsWith('TABLE_') || s.idPrefix.startsWith('TBL-')
     );
@@ -402,7 +411,7 @@ export default function MachinesPage() {
     }
 
     const cleanSerial = mSerial.trim();
-    if (selectedCategory !== 'MACHINE' && (!mLocation || isAddingLocation)) {
+    if (effectiveCategory !== 'MACHINE' && (!mLocation || isAddingLocation)) {
       showToast('Please select or add a location', 'warning');
       return;
     }
@@ -437,24 +446,24 @@ export default function MachinesPage() {
     if (isCustomType && customTypeName.trim()) {
       finalTypeName = customTypeName.trim();
       finalSpecs = customSpecs.trim() || 'Custom factory specification';
-      const customId = `CUSTOM_${selectedCategory}_${Date.now()}`;
+      const customId = `CUSTOM_${effectiveCategory}_${Date.now()}`;
       const prefix =
-        selectedCategory === 'FURNITURE'
+        effectiveCategory === 'FURNITURE'
           ? 'FUR-CST-'
-          : selectedCategory === 'CHAIR'
+          : effectiveCategory === 'CHAIR'
             ? 'CHR-CST-'
-            : selectedCategory === 'TABLE'
+            : effectiveCategory === 'TABLE'
               ? 'TBL-CST-'
-              : selectedCategory === 'UTILITY'
+              : effectiveCategory === 'UTILITY'
                 ? 'UTL-CST-'
-                : selectedCategory === 'VEHICLE'
+                : effectiveCategory === 'VEHICLE'
                   ? 'VHC-CST-'
                   : 'MC-CST-';
 
       const newDef: AssetSubtypeDef = {
         id: customId as any,
         name: finalTypeName,
-        category: selectedCategory,
+        category: effectiveCategory,
         brands: [finalBrand],
         defaultBrand: finalBrand,
         defaultModel: mModel,
@@ -471,7 +480,7 @@ export default function MachinesPage() {
     }
 
     const finalUnit = !isAdmin ? effectiveUnit : (mUnit.trim() || 'UNIT - 1');
-    const userDept = 'Factory Floor' as any;
+    const userDept = getDefaultDepartmentForCategory(effectiveCategory, mType || undefined, cleanId);
 
     const newAsset: Machine = {
       id: cleanId,
@@ -479,9 +488,9 @@ export default function MachinesPage() {
       company: mCompany.trim() || userCompany,
       brand: finalBrand,
       model: mModel.trim() || 'Standard Model',
-      category: selectedCategory,
+      category: effectiveCategory,
       machineClass:
-        selectedCategory === 'MACHINE'
+        effectiveCategory === 'MACHINE'
           ? mType && mType.startsWith('OVERLOCK')
             ? 'OVERLOCK'
             : mType && mType.startsWith('FLATLOCK')
@@ -495,8 +504,8 @@ export default function MachinesPage() {
       cost: typeof mCost === 'number' ? mCost : Number(mCost) || 0,
       status: 'ACTIVE',
       unit: finalUnit,
-      area: selectedCategory !== 'MACHINE' ? mLocation : finalUnit,
-      zone: selectedCategory !== 'MACHINE' ? mLocation : '',
+      area: effectiveCategory !== 'MACHINE' ? mLocation : finalUnit,
+      zone: effectiveCategory !== 'MACHINE' ? mLocation : '',
       currentLine: '',
       department: userDept,
       serialNo: cleanSerial,
@@ -541,7 +550,7 @@ export default function MachinesPage() {
         customSubtypes.find((s) => s.id === mType)?.specs ||
         '';
 
-    const userDept = 'Factory Floor' as any;
+    const userDept = getDefaultDepartmentForCategory(effectiveCategory, mType || undefined, mId);
 
     return {
       id: mId || 'ASSET-NEW',
@@ -554,8 +563,8 @@ export default function MachinesPage() {
       cost: typeof mCost === 'number' ? mCost : Number(mCost) || 0,
       motorType: mMotor,
       unit: mUnit.trim() || 'Unassigned Unit',
-      area: selectedCategory !== 'MACHINE' ? mLocation : (mUnit.trim() || 'Unassigned Area'),
-      zone: selectedCategory !== 'MACHINE' ? mLocation : '',
+      area: effectiveCategory !== 'MACHINE' ? mLocation : (mUnit.trim() || 'Unassigned Area'),
+      zone: effectiveCategory !== 'MACHINE' ? mLocation : '',
       currentLine: (existing?.currentLine || '') as FloorLine,
       serialNo: mSerial.trim() || 'SN-PENDING',
       serialNumber: mSerial.trim() || 'SN-PENDING',
@@ -563,7 +572,7 @@ export default function MachinesPage() {
       stationNo: mSerial.trim() || 'Unassigned Station',
       purchaseDate: mDate,
       status: existing?.status || 'ACTIVE',
-      category: selectedCategory,
+      category: effectiveCategory,
       department: userDept,
       operator: existing?.operator || 'Plant Operator',
       previousLine: existing?.previousLine,
@@ -713,7 +722,12 @@ export default function MachinesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {["ADMIN", "ASSET_MANAGER"].includes(String(user?.role || role).toUpperCase()) && <AssetImportButton category={selectedCategory} />}
+          {getUserAllowedCategories(user) !== 'ALL' && (
+            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-800 border border-sky-200">
+              {formatCategoryScopeLabel(user?.assignedCategories)}
+            </span>
+          )}
+          {["ADMIN", "ASSET_MANAGER"].includes(String(user?.role || role).toUpperCase()) && <AssetImportButton category={effectiveCategory} />}
           <button
             type="button"
             onClick={() => setIsAssetPickerOpen(true)}
@@ -770,11 +784,11 @@ export default function MachinesPage() {
                 </label>
                 <div className="relative">
                   <select
-                    value={selectedCategory}
+                    value={effectiveCategory}
                     onChange={(e) => handleCategorySelect(e.target.value as AssetCategory)}
                     className="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:bg-white outline-none text-slate-900 font-bold appearance-none cursor-pointer transition shadow-xs pr-10"
                   >
-                    {ASSET_CATEGORIES.map((cat) => (
+                    {allowedAssetCategories.map((cat) => (
                       <option key={cat.id} value={cat.id} className="text-slate-800 py-1 font-bold">
                         {cat.name} ({cat.singular})
                       </option>
@@ -1347,6 +1361,7 @@ export default function MachinesPage() {
               {machines
                 .filter((m) => {
                   if (!isAdmin && !matchesUnit(m.unit, effectiveUnit)) return false;
+                  if (!isCategoryAllowedForUser(user, m)) return false;
                   if (!pickerSearchQuery.trim()) return true;
                   const q = pickerSearchQuery.toLowerCase();
                   return (

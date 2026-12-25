@@ -54,6 +54,7 @@ import { useToast } from '@/context/ToastContext';
 import { matchesUnit } from '@/lib/constants/units';
 import { WidgetDrilldownDrawer, DrillDownType, DrillDownMeta } from './WidgetDrilldownDrawer';
 import { MaintenanceMilestonesAndTasks } from './MaintenanceMilestonesAndTasks';
+import { resolveUserTrade, resolveWorkTrade } from '@/lib/constants/departments';
 
 interface MechanicDeskDashboardProps {
   machines: Machine[];
@@ -95,7 +96,9 @@ export function MechanicDeskDashboard({
     );
   }, [user, userName]);
 
-  // My assigned tickets (or floor open jobs if generic technician)
+  const myTrade = resolveUserTrade(user?.role, user?.department);
+
+  // My assigned tickets (or floor open jobs matching my department/trade)
   const myTickets = useMemo(() => {
     const userNameClean = (userName || '').trim().toLowerCase();
     const firstName = userNameClean.split(' ')[0] || '';
@@ -105,23 +108,38 @@ export function MechanicDeskDashboard({
       userNameClean.includes('staff') ||
       userNameClean === 'technician';
 
+    const matchesTradeForTicket = (r: RepairTicket) => {
+      const m = machines.find((x) => textValue(x.id).toLowerCase() === textValue(r.machineId).toLowerCase());
+      return (
+        resolveWorkTrade({
+          machine: m,
+          category: r.assetCategory || m?.category,
+          machineType: r.machineType || m?.type,
+          machineId: r.machineId,
+          department: m?.department,
+          faultCategory: r.faultCategory,
+          faultDetails: r.faultDetails,
+        }) === myTrade
+      );
+    };
+
     const matched = repairs.filter((r) => {
-      if (!r.attendedBy) return isGeneric;
+      if (!r.attendedBy) return isGeneric && matchesTradeForTicket(r);
       const attendedClean = textValue(r.attendedBy).trim().toLowerCase();
       return (
         attendedClean === userNameClean ||
-        isGeneric ||
+        (isGeneric && matchesTradeForTicket(r)) ||
         (firstName.length > 2 && attendedClean.includes(firstName)) ||
         (attendedClean.split(' ')[0]?.length > 2 && userNameClean.includes(attendedClean.split(' ')[0]))
       );
     });
 
     if (matched.length === 0) {
-      return repairs.filter((r) => r.status !== 'COMPLETED');
+      return repairs.filter((r) => r.status !== 'COMPLETED' && matchesTradeForTicket(r));
     }
 
     return matched;
-  }, [repairs, userName]);
+  }, [repairs, machines, userName, myTrade]);
 
   const myOpenTickets = useMemo(() => {
     return myTickets.filter((r) => r.status !== 'COMPLETED');
@@ -131,10 +149,34 @@ export function MechanicDeskDashboard({
     return myTickets.filter((r) => r.status === 'COMPLETED');
   }, [myTickets]);
 
-  // My PPM tasks
+  // My PPM tasks (explicitly assigned to me OR matching my department/trade when unassigned)
   const myPPMTasks = useMemo(() => {
-    return ppmSchedules.filter((p) => p.status !== 'COMPLETED');
-  }, [ppmSchedules]);
+    const uClean = (userName || '').trim().toLowerCase();
+    const uFirst = uClean.split(' ')[0] || '';
+    return ppmSchedules.filter((p) => {
+      if (p.status === 'COMPLETED') return false;
+      if (p.assignedTo) {
+        const aClean = textValue(p.assignedTo).trim().toLowerCase();
+        return (
+          aClean === uClean ||
+          (uFirst.length > 2 && aClean.includes(uFirst)) ||
+          (aClean.split(' ')[0]?.length > 2 && uClean.includes(aClean.split(' ')[0]))
+        );
+      }
+      const m = machines.find((x) => textValue(x.id).toLowerCase() === textValue(p.machineId).toLowerCase());
+      return (
+        resolveWorkTrade({
+          machine: m,
+          category: m?.category,
+          machineType: m?.type,
+          machineId: p.machineId,
+          department: m?.department,
+          faultCategory: p.task,
+          faultDetails: p.technicianNotes,
+        }) === myTrade
+      );
+    });
+  }, [ppmSchedules, machines, userName, myTrade]);
 
   // Current active job (first IN_PROGRESS ticket, or first open ticket)
   const activeJob = useMemo(() => {
@@ -462,7 +504,7 @@ export function MechanicDeskDashboard({
   const [ppmDurationMinutes, setPpmDurationMinutes] = useState(20);
   const [isSubmittingPPM, setIsSubmittingPPM] = useState(false);
 
-  // My assigned PPM tasks (assigned by seniors to this technician or floor trade)
+  // My assigned PPM tasks (assigned by seniors to this technician or matching department/trade when unassigned)
   const myAssignedPPMs = useMemo(() => {
     const uClean = (userName || '').trim().toLowerCase();
     const uFirst = uClean.split(' ')[0] || '';
@@ -476,9 +518,20 @@ export function MechanicDeskDashboard({
           (aClean.split(' ')[0]?.length > 2 && uClean.includes(aClean.split(' ')[0]))
         );
       }
-      return true;
+      const m = machines.find((x) => textValue(x.id).toLowerCase() === textValue(p.machineId).toLowerCase());
+      return (
+        resolveWorkTrade({
+          machine: m,
+          category: m?.category,
+          machineType: m?.type,
+          machineId: p.machineId,
+          department: m?.department,
+          faultCategory: p.task,
+          faultDetails: p.technicianNotes,
+        }) === myTrade
+      );
     });
-  }, [ppmSchedules, userName]);
+  }, [ppmSchedules, machines, userName, myTrade]);
 
   const handleStartPPM = async (ppm: PPMSchedule) => {
     try {

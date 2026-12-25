@@ -47,7 +47,7 @@ export interface UserKpiProfile {
   id: string;
   name: string;
   role: string;
-  trade: 'MECHANIC' | 'ELECTRICIAN' | 'SUPERVISOR';
+  trade: 'MECHANIC' | 'ELECTRICIAN' | 'EDP' | 'SUPERVISOR';
   unit: string;
   shift: string;
   specialty: string;
@@ -84,7 +84,7 @@ export default function UserKpiPage() {
 
   // Filter & Search states
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [tradeFilter, setTradeFilter] = useState<'ALL' | 'MECHANIC' | 'ELECTRICIAN'>('ALL');
+  const [tradeFilter, setTradeFilter] = useState<'ALL' | 'MECHANIC' | 'ELECTRICIAN' | 'EDP'>('ALL');
   const [tierFilter, setTierFilter] = useState<'ALL' | 'S' | 'A' | 'B'>('ALL');
   const [selectedUnit, setSelectedUnit] = useState<string>('ALL');
   const [sortBy, setSortBy] = useState<'SCORE' | 'TASKS' | 'MTTR' | 'NAME'>('SCORE');
@@ -122,7 +122,7 @@ export default function UserKpiPage() {
       id: string;
       name: string;
       role: string;
-      trade: 'MECHANIC' | 'ELECTRICIAN' | 'SUPERVISOR';
+      trade: 'MECHANIC' | 'ELECTRICIAN' | 'EDP' | 'SUPERVISOR';
       unit: string;
       shift: string;
       specialty: string;
@@ -152,7 +152,11 @@ export default function UserKpiPage() {
     // Add registered users
     techUsers.forEach((u) => {
       const key = textValue(u.name).toLowerCase().trim();
+      const roleUpper = String(u.role || '').toUpperCase();
+      const isEdp = roleUpper === 'EDP' || String(u.department || '').trim().toLowerCase() === 'edp';
+      const isElec = !isEdp && roleUpper.includes('ELECTRICIAN');
       const isTech =
+        isEdp ||
         u.role === 'MECHANIC' ||
         u.role === 'SENIOR_MECHANIC' ||
         u.role === 'ELECTRICIAN' ||
@@ -162,11 +166,24 @@ export default function UserKpiPage() {
         staffPool.set(key, {
           id: u.employeeId || (u as any).id || (u as any)._id || `EMP-${Math.floor(100 + Math.random() * 900)}`,
           name: u.name,
-          role: u.title || (u.role === 'SENIOR_MECHANIC' ? 'Senior Mechanic' : u.role === 'SENIOR_ELECTRICIAN' ? 'Senior Electrician' : 'Technician'),
-          trade: u.role.includes('ELECTRICIAN') ? 'ELECTRICIAN' : 'MECHANIC',
+          role:
+            u.title ||
+            (isEdp
+              ? 'EDP & Appliances Specialist'
+              : u.role === 'SENIOR_MECHANIC'
+                ? 'Senior Mechanic'
+                : u.role === 'SENIOR_ELECTRICIAN'
+                  ? 'Senior Electrician'
+                  : isElec
+                    ? 'Plant Electrician'
+                    : 'Technician'),
+          trade: isEdp ? 'EDP' : isElec ? 'ELECTRICIAN' : 'MECHANIC',
           unit: u.unit || 'UNIT - 1',
           shift: 'Day (08:00 - 17:30)',
-          specialty: u.title || 'Apparel Machinery Specialist',
+          specialty:
+            u.department ||
+            u.title ||
+            (isEdp ? 'EDP & Appliances' : isElec ? 'Electrical Utilities' : 'Apparel Machinery Specialist'),
           assignedLines: 'All Floor Lines',
           phone: u.phone || '+91 98420 11223',
           status: 'ON_DUTY',
@@ -476,7 +493,8 @@ export default function UserKpiPage() {
           >
             <option value="ALL">All Trades</option>
             <option value="MECHANIC">Mechanics</option>
-            <option value="ELECTRICIAN">Electricians</option>
+            <option value="ELECTRICIAN">Electricians (Electrical Utilities)</option>
+            <option value="EDP">EDP (Appliances)</option>
           </select>
           <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         </div>

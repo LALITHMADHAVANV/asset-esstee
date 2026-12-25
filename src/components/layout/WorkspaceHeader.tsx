@@ -24,6 +24,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
 import { canAccessRoute, normalizeRole } from '@/lib/constants/roles';
+import { resolveWorkTrade, isCategoryAllowedForUser, getUserAllowedCategories } from '@/lib/constants/departments';
 import {
   getFactoryUnitsFromSettings,
   isUserAdmin,
@@ -267,24 +268,34 @@ export function WorkspaceHeader() {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
+    const hasCategoryScope = getUserAllowedCategories(user) !== 'ALL';
     ppmSchedules.forEach((p) => {
       if (p.status === 'COMPLETED') return;
       const m = machines.find((x) => x.id === p.machineId);
       if (!isAll && !matchesUnit(p.unit || m?.unit, activeUnit)) return;
+      if (hasCategoryScope && m && !isCategoryAllowedForUser(user, m)) return;
 
       const assignedLower = textValue(p.assignedTo).trim().toLowerCase();
       const isAssignedToMe =
         Boolean(assignedLower) &&
         ((userFull && (assignedLower === userFull || assignedLower === userFirst)) ||
           (userHandle && assignedLower === userHandle));
-      const isElec =
-        textValue(p.task).toLowerCase().includes('elec') ||
-        textValue(p.task).toLowerCase().includes('motor');
+      const workTrade = resolveWorkTrade({
+        machine: m,
+        category: m?.category,
+        machineType: m?.type,
+        machineId: p.machineId,
+        department: m?.department,
+        faultCategory: p.task,
+        faultDetails: p.technicianNotes,
+      });
 
       if (currentRole === 'MECHANIC' && assignedLower && !isAssignedToMe) return;
-      if (currentRole === 'MECHANIC' && !assignedLower && isElec) return;
+      if (currentRole === 'MECHANIC' && !assignedLower && workTrade !== 'MECHANIC') return;
       if (currentRole === 'ELECTRICIAN' && assignedLower && !isAssignedToMe) return;
-      if (currentRole === 'ELECTRICIAN' && !assignedLower && !isElec) return;
+      if (currentRole === 'ELECTRICIAN' && !assignedLower && workTrade !== 'ELECTRICIAN') return;
+      if (currentRole === 'EDP' && assignedLower && !isAssignedToMe) return;
+      if (currentRole === 'EDP' && !assignedLower && workTrade !== 'EDP') return;
 
       const due = new Date(p.nextDue);
       due.setHours(0, 0, 0, 0);
@@ -326,6 +337,28 @@ export function WorkspaceHeader() {
       if (r.status === 'COMPLETED' || r.status === 'REJECTED') return;
       const m = machines.find((x) => x.id === r.machineId);
       if (!isAll && !matchesUnit(r.unit || m?.unit, activeUnit)) return;
+      if (
+        hasCategoryScope &&
+        !isCategoryAllowedForUser(user, m || { category: r.assetCategory, type: r.machineType, id: r.machineId })
+      ) {
+        return;
+      }
+      const workTrade = resolveWorkTrade({
+        machine: m,
+        category: r.assetCategory || m?.category,
+        machineType: r.machineType || m?.type,
+        machineId: r.machineId,
+        department: m?.department,
+        faultCategory: r.faultCategory,
+        faultDetails: r.faultDetails,
+      });
+      if (
+        (currentRole === 'MECHANIC' && workTrade !== 'MECHANIC') ||
+        (currentRole === 'ELECTRICIAN' && workTrade !== 'ELECTRICIAN') ||
+        (currentRole === 'EDP' && workTrade !== 'EDP')
+      ) {
+        return;
+      }
       const id = `rep-${r.id}`;
       items.push({
         id,

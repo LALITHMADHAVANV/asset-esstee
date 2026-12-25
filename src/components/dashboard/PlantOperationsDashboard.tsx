@@ -53,6 +53,7 @@ import { AssetHistoryModal } from '@/components/scan/AssetHistoryModal';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { completePPMTask } from '@/lib/services/cmmsService';
+import { formatCategoryScopeLabel, getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
 
 interface WorkflowStage {
   key: string;
@@ -454,6 +455,12 @@ export function PlantOperationsDashboard({
     );
     const chairCost = chairMachines.reduce((sum, m) => sum + (m.cost || 0), 0);
 
+    // 3. Appliances (EDP)
+    const applianceMachines = machines.filter(
+      (m) => m.category === 'APPLIANCES' || m.type?.startsWith('APPLIANCE') || m.id?.startsWith('APP-')
+    );
+    const applianceCost = applianceMachines.reduce((sum, m) => sum + (m.cost || 0), 0);
+
     // 4. Plant Utilities
     const utilityMachines = machines.filter(
       (m) =>
@@ -480,7 +487,7 @@ export function PlantOperationsDashboard({
     );
     const vehicleCost = vehicleMachines.reduce((sum, m) => sum + (m.cost || 0), 0);
 
-    return [
+    const rows = [
       {
         key: 'MACHINE',
         label: 'Sewing Machinery',
@@ -488,6 +495,14 @@ export function PlantOperationsDashboard({
         cost: sewingCost,
         color: '#059669', // Emerald
         catKey: 'MACHINE',
+      },
+      {
+        key: 'APPLIANCES',
+        label: 'EDP (Appliances)',
+        count: applianceMachines.length,
+        cost: applianceCost,
+        color: '#7c3aed', // Violet
+        catKey: 'APPLIANCES',
       },
       {
         key: 'TABLE',
@@ -507,7 +522,7 @@ export function PlantOperationsDashboard({
       },
       {
         key: 'UTILITY',
-        label: 'Plant Utilities',
+        label: 'Electrical Utilities',
         count: utilityMachines.length,
         cost: utilityCost,
         color: '#f59e0b', // Amber
@@ -530,7 +545,15 @@ export function PlantOperationsDashboard({
         catKey: 'VEHICLE',
       },
     ];
-  }, [machines]);
+    return getUserAllowedCategories(user) === 'ALL'
+      ? rows
+      : rows.filter((row) => isCategoryAllowedForUser(user, { category: row.catKey }));
+  }, [machines, user]);
+
+  const categoryScopeBanner = useMemo(() => {
+    if (getUserAllowedCategories(user) === 'ALL') return null;
+    return formatCategoryScopeLabel(user?.assignedCategories);
+  }, [user]);
 
   const liveLineData = useMemo(() => {
     const lines = [
@@ -741,6 +764,13 @@ export function PlantOperationsDashboard({
 
   return (
     <div className="space-y-4 pb-12 animate-fade-in">
+      {categoryScopeBanner && (
+        <div className="bg-sky-50 border border-sky-200 text-sky-900 px-4 py-2.5 rounded-2xl text-xs font-semibold flex items-center justify-between gap-2">
+          <span>
+            Category Admin View: Showing department assets &amp; operations for <strong>{categoryScopeBanner}</strong>
+          </span>
+        </div>
+      )}
       {/* ================================================================= */}
       {/* 1. MAINTENANCE REMINDER BANNER & TOP HEADER                      */}
       {/* ================================================================= */}

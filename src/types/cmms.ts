@@ -82,6 +82,8 @@ export type MachineStatus =
   | 'SCRAP';
 
 export type FactoryDepartment =
+  | 'EDP'
+  | 'Electrical Utilities'
   | 'Sewing Floor'
   | 'Cutting Department'
   | 'Finishing & Pressing'
@@ -301,6 +303,7 @@ export type UserRole =
   | 'SERVICE_MECHANIC'
   | 'SENIOR_ELECTRICIAN'
   | 'ELECTRICIAN'
+  | 'EDP'
   | 'STORE_PERSON'
   | 'ASSET_MANAGER'
   | (string & {});
@@ -317,6 +320,7 @@ export interface UserProfile {
   employeeId?: string;
   unit?: string; // Plant Unit: "All Units" | "UNIT - 1" | "UNIT-2"
   zones?: string[]; // Assigned Factory Zones e.g. ["-", "PEACOCK 1"]
+  assignedCategories?: string[]; // ['ALL'] for Overall Admin, or specific categories e.g. ['APPLIANCES'], ['UTILITY'], ['MACHINE']
   company?: string; // Assigned Company Name from login / user account
   companySlug?: string; // Tenant slug (e.g. 'esstee')
   status?: 'ACTIVE' | 'INACTIVE';

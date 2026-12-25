@@ -468,11 +468,25 @@ export function EditAssetModal({ isOpen, onClose, asset, onSave }: EditAssetModa
                 </label>
                 <input
                   type="text"
+                  list="edit-asset-department-options"
                   value={department}
                   onChange={(e) => setDepartment(e.target.value)}
-                  placeholder="e.g. Sewing Floor"
+                  placeholder="e.g. EDP, Electrical Utilities, Sewing Floor"
                   className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition"
                 />
+                <datalist id="edit-asset-department-options">
+                  <option value="EDP" />
+                  <option value="Electrical Utilities" />
+                  <option value="Sewing Floor" />
+                  <option value="Cutting Department" />
+                  <option value="Finishing & Pressing" />
+                  <option value="Embroidery & Printing" />
+                  <option value="Quality & Packing" />
+                  <option value="Warehouse & Storage" />
+                  <option value="Central Utilities & Plant" />
+                  <option value="Maintenance Workshop" />
+                  <option value="Scrap Bay" />
+                </datalist>
               </div>
             </div>
           </div>

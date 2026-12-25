@@ -214,8 +214,8 @@ export function Navbar() {
         ];
       }
 
-      // 3. MECHANIC & ELECTRICIAN (Floor Technicians)
-      if (currentRole === 'MECHANIC' || currentRole === 'ELECTRICIAN') {
+      // 3. MECHANIC, ELECTRICIAN & EDP (Floor Technicians)
+      if (currentRole === 'MECHANIC' || currentRole === 'ELECTRICIAN' || currentRole === 'EDP') {
         return [
           {
             label: 'My Floor Overview',
@@ -437,6 +437,8 @@ export function Navbar() {
         return 'bg-amber-500 text-slate-950 font-bold';
       case 'ELECTRICIAN':
         return 'bg-amber-400 text-slate-950 font-bold';
+      case 'EDP':
+        return 'bg-violet-500 text-white font-bold';
       case 'STORE_PERSON':
         return 'bg-emerald-600 text-white';
       default:
@@ -459,6 +461,8 @@ export function Navbar() {
         return 'Mechanic Service Workbench';
       case 'ELECTRICIAN':
         return 'Electrical Service Workbench';
+      case 'EDP':
+        return 'EDP Appliances Workbench';
       case 'STORE_PERSON':
         return 'Central Stores & Tool Crib';
       default:
@@ -483,6 +487,8 @@ export function Navbar() {
         return 'Line Mechanic';
       case 'ELECTRICIAN':
         return 'Plant Electrician';
+      case 'EDP':
+        return 'EDP & Appliances';
       default:
         return currentRole.toLowerCase().replace(/_/g, ' ');
     }

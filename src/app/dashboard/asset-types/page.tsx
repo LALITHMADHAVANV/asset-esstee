@@ -29,6 +29,7 @@ import { subscribeMachines, deleteMachine } from '@/lib/services/cmmsService';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
+import { formatCategoryScopeLabel, getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
 import { EditAssetModal } from '@/components/asset/EditAssetModal';
 import plantAssetsSeed from '@/data/plantAssetsSeed.json';
 import AllowancePage from '@/app/dashboard/allowance/page';
@@ -115,7 +116,15 @@ function AssetsPageContent() {
   }, [user]);
 
   const [selectedCategory, setSelectedCategory] = useState<MainCategory | 'ALL'>('ALL');
-  const isMachineTable = selectedCategory === 'MACHINE';
+  const allowedCategories = useMemo(() => getUserAllowedCategories(user), [user]);
+  const effectiveSelectedCategory: MainCategory | 'ALL' = useMemo(() => {
+    if (allowedCategories === 'ALL') return selectedCategory;
+    if (selectedCategory !== 'ALL' && allowedCategories.includes(selectedCategory as any)) {
+      return selectedCategory;
+    }
+    return allowedCategories.length === 1 ? (allowedCategories[0] as MainCategory) : 'ALL';
+  }, [allowedCategories, selectedCategory]);
+  const isMachineTable = effectiveSelectedCategory === 'MACHINE';
   const [selectedPlant, setSelectedPlant] = useState<string>(() => {
     if (isUserAdmin(role)) return unitParam || 'ALL';
     return getUserScopedUnit(user, role);
@@ -207,9 +216,10 @@ function AssetsPageContent() {
     }
   };
 
-  // Convert machines into uniform table items matching company scope
+  // Convert machines into uniform table items matching company & category scope
   const allItems: AssetItem[] = useMemo(() => {
-    const sourceMachines = machines.length > 0 ? machines : (plantAssetsSeed as unknown as Machine[]);
+    const sourceMachines = (machines.length > 0 ? machines : (plantAssetsSeed as unknown as Machine[]))
+      .filter((m) => isCategoryAllowedForUser(user, m));
     return sourceMachines.map((m, idx) => {
       const cat = mapToMainCategory(m.category);
       const catLabel =
@@ -320,11 +330,11 @@ function AssetsPageContent() {
     return Array.from(set).sort();
   }, [unitScopedItems]);
 
-  // Filtered assets scoped to active unit
+  // Filtered assets scoped to active unit & category
   const filteredItems = useMemo(() => {
     return unitScopedItems.filter((item) => {
       // 1. Category
-      if (selectedCategory !== 'ALL' && item.category !== selectedCategory) {
+      if (effectiveSelectedCategory !== 'ALL' && item.category !== effectiveSelectedCategory) {
         return false;
       }
       // 2. Location
@@ -427,8 +437,8 @@ function AssetsPageContent() {
   // Primary asset categories
   const categoriesConfig = [
     {
-      id: 'APPLIANCES' as MainCategory, title: 'Appliances',
-      subtitle: 'Laptops, TVs, Printers & Other Appliances', icon: Boxes,
+      id: 'APPLIANCES' as MainCategory, title: 'EDP (Appliances)',
+      subtitle: 'EDP Dept • Laptops, TVs, Printers & Appliances', icon: Boxes,
       count: categoryCounts.APPLIANCES,
       colorBadge: 'bg-indigo-50 text-indigo-700 border-indigo-200',
       activeRing: 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-500/20 shadow-md',
@@ -457,7 +467,7 @@ function AssetsPageContent() {
     {
       id: 'UTILITY' as MainCategory,
       title: 'Electrical Utilities',
-      subtitle: 'HVAC, Power, Lighting & Utilities',
+      subtitle: 'Electricians • HVAC, Power, Lighting & Utilities',
       icon: Zap,
       count: categoryCounts.UTILITY,
       colorBadge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -474,7 +484,7 @@ function AssetsPageContent() {
       activeRing: 'border-rose-600 bg-rose-50/50 ring-2 ring-rose-500/20 shadow-md',
       tagColor: 'text-rose-600',
     },
-  ];
+  ].filter((cat) => isCategoryAllowedForUser(user, { category: cat.id }));
 
   return (
     <div className="space-y-5 pb-12">
@@ -542,10 +552,18 @@ function AssetsPageContent() {
 
       {activeMainTab === 'ASSET' && (
         <div className="space-y-5 animate-in fade-in duration-200">
+          {allowedCategories !== 'ALL' && (
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-xs font-semibold text-sky-900">
+              <span>
+                Department Asset Scope: <strong>{formatCategoryScopeLabel(user?.assignedCategories)}</strong>
+              </span>
+              <span className="text-[11px] text-sky-700">Separate Category Admin</span>
+            </div>
+          )}
           {/* 1. Category Selector Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-2">
             {categoriesConfig.map((cat) => {
-              const isSelected = selectedCategory === cat.id;
+              const isSelected = effectiveSelectedCategory === cat.id;
               const Icon = cat.icon;
 
               return (

@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
+import { isCategoryAllowedForUser } from '@/lib/constants/departments';
 import { normalizeRole } from '@/lib/constants/roles';
 import { PersonnelWorkHistoryTable } from '@/components/history/PersonnelWorkHistoryTable';
 import { QRCodeSVG } from 'qrcode.react';
@@ -226,7 +227,7 @@ const CATEGORIES_META: {
   {
     id: 'UTILITY',
     title: 'Electrical Utilities History',
-    subtitle: 'Air Conditioners, High-Bay LEDs, Exhaust Fans & CCTV',
+    subtitle: 'Electricians • Air Conditioners, High-Bay LEDs, Exhaust Fans & CCTV',
     icon: Zap,
     theme: {
       bg: 'bg-teal-50/50',
@@ -238,8 +239,8 @@ const CATEGORIES_META: {
     },
   },
   {
-    id: 'APPLIANCES', title: 'Appliances History',
-    subtitle: 'Laptops, TVs, Printers & Other Appliances', icon: Zap,
+    id: 'APPLIANCES', title: 'EDP & Appliances History',
+    subtitle: 'EDP Dept • Laptops, TVs, Printers & Other Appliances', icon: Zap,
     theme: {
       bg: 'bg-violet-50/50', border: 'border-violet-200',
       badgeBg: 'bg-violet-50 text-violet-800 border-violet-200',
@@ -386,12 +387,14 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
         unit: machine.unit || 'UNIT - 1',
       } as Machine));
     const completeMachines = [...validMachines, ...registryFallback];
-    const scopedLiveMachines = !isAdmin
+    const scopedLiveMachines = (!isAdmin
       ? completeMachines.filter((m) => matchesUnit(m.unit, effectiveUnit))
-      : completeMachines;
-    const scopedInitialItems = !isAdmin
+      : completeMachines
+    ).filter((m) => isCategoryAllowedForUser(user, m));
+    const scopedInitialItems = (!isAdmin
       ? items.filter((i) => matchesUnit(i.unit, effectiveUnit))
-      : items;
+      : items
+    ).filter((i) => isCategoryAllowedForUser(user, { category: i.category, type: i.subCategory, id: i.assetId }));
 
     const initialIds = new Set(scopedInitialItems.map((i) => textValue(i.assetId).toLowerCase()));
     const extraLive: AssetHistoryRecord[] = scopedLiveMachines
@@ -504,7 +507,7 @@ export function HistoryView({ assetOnly = false }: { assetOnly?: boolean }) {
       });
 
     return sortAssetsNaturally([...scopedInitialItems, ...extraLive], 'ASSET_ID');
-  }, [items, liveMachines, liveRepairs, livePpm, isAdmin, effectiveUnit]);
+  }, [items, liveMachines, liveRepairs, livePpm, isAdmin, effectiveUnit, user]);
 
   // Prepared assets for bulk QR printing modal
   const bulkQrAssets: BulkQrAsset[] = useMemo(() => {

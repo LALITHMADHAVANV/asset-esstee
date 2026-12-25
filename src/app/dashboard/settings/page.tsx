@@ -1,6 +1,12 @@
 'use client';
 
 import { textValue } from '@/lib/textValue';
+import {
+  MANAGED_ASSET_CATEGORIES,
+  formatCategoryScopeLabel,
+  isOverallCategoryAdmin,
+  normalizeCategoryScopeList,
+} from '@/lib/constants/departments';
 
 import { tenantPreferences } from '@/lib/tenantPreferences';
 
@@ -120,6 +126,87 @@ const INITIAL_FACTORY_UNITS: FactoryUnitItem[] = [
   },
 ];
 
+// Shared Category Scope Selector for Add & Edit User modals
+function CategoryScopeSelector({
+  value,
+  onChange,
+}: {
+  value: string[];
+  onChange: React.Dispatch<React.SetStateAction<string[]>>;
+}) {
+  const isAll = value.includes('ALL');
+  return (
+    <div className="p-3.5 bg-indigo-50/50 border border-indigo-200 rounded-2xl space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <label className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+          <Shield className="w-3.5 h-3.5 text-indigo-600" />
+          <span>Asset Category / Department Scope</span>
+        </label>
+        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
+          {isAll ? 'Overall Admin' : 'Category-Specific'}
+        </span>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => onChange(['ALL'])}
+          className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
+            isAll
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <div className="font-bold text-xs">Overall Admin</div>
+          <div className="text-[10px] opacity-85">Access all categories</div>
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            onChange((prev) => (prev.includes('ALL') || prev.length === 0 ? ['APPLIANCES'] : prev))
+          }
+          className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
+            !isAll
+              ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <div className="font-bold text-xs">Separate Category Admin</div>
+          <div className="text-[10px] opacity-85">Restrict to chosen categories</div>
+        </button>
+      </div>
+      {!isAll && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {MANAGED_ASSET_CATEGORIES.map((cat) => {
+            const active = value.includes(cat.id);
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => {
+                  onChange((prev) => {
+                    const current = prev.filter((c) => c !== 'ALL');
+                    const next = current.includes(cat.id)
+                      ? current.filter((c) => c !== cat.id)
+                      : [...current, cat.id];
+                    return next.length > 0 ? next : [cat.id];
+                  });
+                }}
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition cursor-pointer ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── DEPARTMENT DATA MODEL ───
 export interface DepartmentItem {
   id: string;
@@ -138,8 +225,41 @@ export interface DepartmentItem {
   kpi3Weight: number;
 }
 
-// All data removed from department page as requested by user
-const INITIAL_DEPARTMENTS: DepartmentItem[] = [];
+// Separated operational departments (EDP for Appliances, Electrical Utilities for Electricians)
+const INITIAL_DEPARTMENTS: DepartmentItem[] = [
+  {
+    id: 'dept-edp',
+    name: 'EDP',
+    badge: 'APPLIANCES',
+    description: 'IT & Office Appliances maintenance (Laptops, TVs, Printers & Peripherals)',
+    userCount: 0,
+    kpi1Name: 'Stage on time',
+    kpi1Type: 'auto - on time',
+    kpi1Weight: 40,
+    kpi2Name: 'Stage completion',
+    kpi2Type: 'auto - completion',
+    kpi2Weight: 30,
+    kpi3Name: 'Quality of work',
+    kpi3Type: 'manual',
+    kpi3Weight: 30,
+  },
+  {
+    id: 'dept-electrical-utilities',
+    name: 'Electrical Utilities',
+    badge: 'ELECTRICIANS',
+    description: 'Electrical Utilities & Power Services managed by Plant Electricians (ACs, Lighting, Fans, CCTV)',
+    userCount: 0,
+    kpi1Name: 'Stage on time',
+    kpi1Type: 'auto - on time',
+    kpi1Weight: 40,
+    kpi2Name: 'Stage completion',
+    kpi2Type: 'auto - completion',
+    kpi2Weight: 30,
+    kpi3Name: 'Quality of work',
+    kpi3Type: 'manual',
+    kpi3Weight: 30,
+  },
+];
 
 
 export type SettingsTab = 'DEPARTMENTS' | 'UNITS' | 'USERS' | 'KPI' | 'TELEGRAM';
@@ -148,7 +268,7 @@ interface WorkerKpiData {
   id: string;
   name: string;
   roleTitle: string;
-  trade: 'MECHANIC' | 'ELECTRICIAN' | 'SUPERVISOR';
+  trade: 'MECHANIC' | 'ELECTRICIAN' | 'EDP' | 'SUPERVISOR';
   shift: string;
   specialty: string;
   assignedLines: string;
@@ -384,18 +504,25 @@ function SettingsContent() {
     }
   };
 
-  // Departments State (All preset/dummy items cleared)
+  // Departments State (seeded with separated EDP & Electrical Utilities departments)
   const [departments, setDepartments] = useState<DepartmentItem[]>(() => {
     if (typeof window !== 'undefined') {
       try {
-        const hasCleared = tenantPreferences.getItem('cmms_settings_dept_wiped_v2');
-        if (!hasCleared) {
-          tenantPreferences.removeItem('cmms_settings_departments');
-          tenantPreferences.setItem('cmms_settings_dept_wiped_v2', 'true');
-          return [];
-        }
         const saved = tenantPreferences.getItem('cmms_settings_departments');
-        if (saved) return JSON.parse(saved);
+        const parsed: DepartmentItem[] = saved ? JSON.parse(saved) : [];
+        const hasSeparatedSeed = tenantPreferences.getItem('cmms_settings_dept_separated_v1');
+        if (!hasSeparatedSeed) {
+          const merged = [...parsed];
+          for (const seed of INITIAL_DEPARTMENTS) {
+            if (!merged.some((d) => textValue(d.name).trim().toLowerCase() === seed.name.toLowerCase())) {
+              merged.push(seed);
+            }
+          }
+          tenantPreferences.setItem('cmms_settings_departments', JSON.stringify(merged));
+          tenantPreferences.setItem('cmms_settings_dept_separated_v1', 'true');
+          return merged;
+        }
+        if (Array.isArray(parsed)) return parsed;
       } catch {
         // ignore
       }
@@ -494,7 +621,7 @@ function SettingsContent() {
 
   // Filters for Worker KPI Scorecard
   const [kpiSearchQuery, setKpiSearchQuery] = useState('');
-  const [kpiTradeFilter, setKpiTradeFilter] = useState<'ALL' | 'MECHANIC' | 'ELECTRICIAN' | 'SUPERVISOR'>('ALL');
+  const [kpiTradeFilter, setKpiTradeFilter] = useState<'ALL' | 'MECHANIC' | 'ELECTRICIAN' | 'EDP' | 'SUPERVISOR'>('ALL');
   const [kpiSortBy, setKpiSortBy] = useState<'SCORE_DESC' | 'TASKS_DESC' | 'MTTR_ASC' | 'NAME_ASC'>('SCORE_DESC');
 
   // Selected Worker Detail Modal
@@ -522,6 +649,7 @@ function SettingsContent() {
   const [newPassword, setNewPassword] = useState('');
   const [newUnit, setNewUnit] = useState<string>('All Units');
   const [newZones, setNewZones] = useState<string[]>([]);
+  const [newAssignedCategories, setNewAssignedCategories] = useState<string[]>(['ALL']);
   const [isNewZoneDropdownOpen, setIsNewZoneDropdownOpen] = useState(false);
   const newZoneDropdownRef = useRef<HTMLDivElement>(null);
 
@@ -537,6 +665,7 @@ function SettingsContent() {
   const [editEmployeeId, setEditEmployeeId] = useState('');
   const [editUnit, setEditUnit] = useState<string>('All Units');
   const [editZones, setEditZones] = useState<string[]>([]);
+  const [editAssignedCategories, setEditAssignedCategories] = useState<string[]>(['ALL']);
   const [isEditZoneDropdownOpen, setIsEditZoneDropdownOpen] = useState(false);
   const editZoneDropdownRef = useRef<HTMLDivElement>(null);
   const [editStatus, setEditStatus] = useState<string>('ACTIVE');
@@ -635,34 +764,47 @@ function SettingsContent() {
       case 'ADMIN':
         setNewTitle('Plant Administrator & Asset Director');
         setNewDepartment('Factory Operations & Admin');
+        setNewAssignedCategories(['ALL']);
         break;
       case 'CEO':
         setNewTitle('Chief Executive Officer (Managing Director)');
         setNewDepartment('Executive Directorate');
+        setNewAssignedCategories(['ALL']);
         break;
       case 'ASSET_MANAGER':
         setNewTitle('Plant Asset Manager');
         setNewDepartment('Asset Management & Audits');
+        setNewAssignedCategories(['ALL']);
         break;
       case 'SENIOR_MECHANIC':
         setNewTitle('Senior Master Technician & PPM Lead');
         setNewDepartment('Maintenance Workshop');
+        setNewAssignedCategories(['ALL']);
         break;
       case 'MECHANIC':
         setNewTitle('Industrial Sewing Machine Mechanic');
         setNewDepartment('Sewing Floor Lines');
+        setNewAssignedCategories(['ALL']);
         break;
       case 'SENIOR_ELECTRICIAN':
         setNewTitle('Senior Plant Electrician & Power Specialist');
-        setNewDepartment('Electrical & Power Services');
+        setNewDepartment('Electrical Utilities');
+        setNewAssignedCategories(['UTILITY']);
         break;
       case 'ELECTRICIAN':
         setNewTitle('Industrial Plant Electrician');
-        setNewDepartment('Electrical & Utilities');
+        setNewDepartment('Electrical Utilities');
+        setNewAssignedCategories(['UTILITY']);
+        break;
+      case 'EDP':
+        setNewTitle('EDP & Appliances Specialist');
+        setNewDepartment('EDP');
+        setNewAssignedCategories(['APPLIANCES']);
         break;
       case 'STORE_PERSON':
         setNewTitle('Tool Crib & Store In-Charge');
         setNewDepartment('Tool Crib & Central Stores');
+        setNewAssignedCategories(['ALL']);
         break;
       default: {
         const matchedDept = departments.find(
@@ -670,6 +812,7 @@ function SettingsContent() {
         );
         setNewTitle(matchedDept ? `${matchedDept.name} Specialist` : `${role} Staff`);
         setNewDepartment(matchedDept ? matchedDept.name : (role as string));
+        setNewAssignedCategories(['ALL']);
         break;
       }
     }
@@ -1020,6 +1163,7 @@ function SettingsContent() {
           password: newPassword.trim(),
           unit: newUnit,
           zones: isMech ? newZones : [],
+          assignedCategories: normalizeCategoryScopeList(newAssignedCategories),
         }),
       });
 
@@ -1036,6 +1180,7 @@ function SettingsContent() {
       setNewPassword('');
       setNewPhone('');
       setNewZones([]);
+      setNewAssignedCategories(['ALL']);
       setIsNewZoneDropdownOpen(false);
       setNewEmployeeId(`EMP-${Math.floor(100 + Math.random() * 900)}`);
       fetchUsers();
@@ -1058,6 +1203,7 @@ function SettingsContent() {
     setEditEmployeeId(u.employeeId || '');
     setEditUnit(u.unit || 'All Units');
     setEditZones(Array.isArray(u.zones) ? [...u.zones] : []);
+    setEditAssignedCategories(normalizeCategoryScopeList(u.assignedCategories));
     setIsEditZoneDropdownOpen(false);
     setEditStatus(u.status || 'ACTIVE');
     setEditPassword('');
@@ -1091,6 +1237,7 @@ function SettingsContent() {
         employeeId: editEmployeeId.trim(),
         unit: editUnit,
         zones: isMech ? editZones : [],
+        assignedCategories: normalizeCategoryScopeList(editAssignedCategories),
         status: editStatus,
       };
 
@@ -1230,22 +1377,27 @@ function SettingsContent() {
     const dynamicTechs = users
       .filter((u) => {
         const r = String(u.role || '').toUpperCase();
-        return ['MECHANIC', 'SENIOR_MECHANIC', 'ELECTRICIAN', 'SENIOR_ELECTRICIAN'].includes(r);
+        return ['MECHANIC', 'SENIOR_MECHANIC', 'ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'EDP'].includes(r);
       })
       .map((u) => {
         const rUpper = String(u.role || '').toUpperCase();
-        const isElec = rUpper.includes('ELECTRICIAN');
+        const isEdp = rUpper.includes('EDP');
+        const isElec = !isEdp && rUpper.includes('ELECTRICIAN');
         return {
           id: u.uid,
           name: u.name,
-          role: u.title || (isElec ? 'Plant Electrician' : 'Sewing Mechanic'),
-          trade: (isElec ? 'ELECTRICIAN' : 'MECHANIC') as 'MECHANIC' | 'ELECTRICIAN',
+          role: u.title || (isEdp ? 'EDP & Appliances Specialist' : isElec ? 'Plant Electrician' : 'Sewing Mechanic'),
+          trade: (isEdp ? 'EDP' : isElec ? 'ELECTRICIAN' : 'MECHANIC') as 'MECHANIC' | 'ELECTRICIAN' | 'EDP',
           shift: 'General (08:30 - 17:30)',
-          specialty: u.department || 'Maintenance Floor',
+          specialty: u.department || (isEdp ? 'EDP' : isElec ? 'Electrical Utilities' : 'Maintenance Floor'),
           assignedLines: u.unit && u.unit !== 'All Units' ? `${u.unit} Lines` : 'Plant Lines 01–08',
           status: (u.status === 'INACTIVE' ? 'STANDBY' : 'ON_DUTY') as 'ON_DUTY' | 'STANDBY',
           phone: u.phone || '+91 9842X XXXXX',
-          avatarColor: isElec ? 'bg-amber-100 text-amber-700' : 'bg-indigo-100 text-indigo-700',
+          avatarColor: isEdp
+            ? 'bg-violet-100 text-violet-700'
+            : isElec
+              ? 'bg-amber-100 text-amber-700'
+              : 'bg-indigo-100 text-indigo-700',
           experienceYears: 5,
           isDynamicUser: true,
         };
@@ -1310,7 +1462,7 @@ function SettingsContent() {
         id: worker.id,
         name: worker.name,
         roleTitle: worker.role,
-        trade: (worker.trade || 'MECHANIC') as 'MECHANIC' | 'ELECTRICIAN' | 'SUPERVISOR',
+        trade: (worker.trade || 'MECHANIC') as 'MECHANIC' | 'ELECTRICIAN' | 'EDP' | 'SUPERVISOR',
         shift: worker.shift,
         specialty: worker.specialty,
         assignedLines: worker.assignedLines,
@@ -2240,9 +2392,11 @@ function SettingsContent() {
                           ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
                           : u.role === 'CEO'
                             ? 'bg-rose-50 text-rose-700 border-rose-200'
-                            : u.role.includes('ELECTRICIAN')
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                            : u.role === 'EDP'
+                              ? 'bg-violet-50 text-violet-700 border-violet-200'
+                              : u.role.includes('ELECTRICIAN')
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200';
 
                       return (
                         <tr key={u.uid} className="hover:bg-slate-50/60 transition group">
@@ -2262,6 +2416,17 @@ function SettingsContent() {
                               {u.role}
                             </span>
                             <span className="text-[11px] text-slate-500 block mt-0.5">{u.title || 'Staff'}</span>
+                            {['ADMIN', 'ASSET_MANAGER', 'HEAD_MECHANIC_MANAGER', 'EDP', 'SENIOR_ELECTRICIAN', 'SENIOR_MECHANIC'].includes(String(u.role).toUpperCase()) && (
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 mt-1 rounded text-[10px] font-semibold border ${
+                                  normalizeCategoryScopeList(u.assignedCategories).includes('ALL')
+                                    ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                    : 'bg-sky-50 text-sky-800 border-sky-200'
+                                }`}
+                              >
+                                {formatCategoryScopeLabel(u.assignedCategories)}
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             <div className="space-y-1">
@@ -2361,7 +2526,8 @@ function SettingsContent() {
               >
                 <option value="ALL">All Crafts ({workerKpiList.length})</option>
                 <option value="MECHANIC">Sewing Mechanics</option>
-                <option value="ELECTRICIAN">Electricians</option>
+                <option value="ELECTRICIAN">Electricians (Electrical Utilities)</option>
+                <option value="EDP">EDP (Appliances)</option>
                 <option value="SUPERVISOR">Floor Supervisors</option>
               </select>
 
@@ -3427,12 +3593,15 @@ function SettingsContent() {
                     <option value="ASSET_MANAGER">Asset Manager</option>
                     <option value="SENIOR_MECHANIC">Senior Mechanic</option>
                     <option value="MECHANIC">Mechanic</option>
-                    <option value="SENIOR_ELECTRICIAN">Senior Electrician</option>
-                    <option value="ELECTRICIAN">Electrician</option>
+                    <option value="SENIOR_ELECTRICIAN">Senior Electrician (Electrical Utilities)</option>
+                    <option value="ELECTRICIAN">Electrician (Electrical Utilities)</option>
+                    <option value="EDP">EDP (Appliances)</option>
                     <option value="STORE_PERSON">Store Person</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.name}>{d.name}</option>
-                    ))}
+                    {departments
+                      .filter((d) => !['edp', 'electrical utilities'].includes(textValue(d.name).trim().toLowerCase()))
+                      .map((d) => (
+                        <option key={d.id} value={d.name}>{d.name}</option>
+                      ))}
                   </select>
                 </div>
                 <div>
@@ -3631,6 +3800,17 @@ function SettingsContent() {
                 </div>
               )}
 
+              {!isOverallCategoryAdmin(currentUser) && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    Category Admin mode ({formatCategoryScopeLabel(currentUser?.assignedCategories)}): creating or editing user category assignments requires an <strong>Overall Admin</strong>.
+                  </span>
+                </div>
+              )}
+
+              <CategoryScopeSelector value={newAssignedCategories} onChange={setNewAssignedCategories} />
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Initial Temporary Password *</label>
@@ -3729,12 +3909,20 @@ function SettingsContent() {
                     onChange={(e) => {
                       const val = e.target.value as UserRole;
                       setEditRole(val);
-                      setEditDepartment(val);
-                      const matchedDept = departments.find(
-                        (d) => textValue(d.name).toLowerCase() === (val as string).toLowerCase()
-                      );
-                      if (matchedDept) {
-                        setEditTitle(`${matchedDept.name} Specialist`);
+                      if (val === 'EDP') {
+                        setEditDepartment('EDP');
+                        setEditTitle('EDP & Appliances Specialist');
+                      } else if (val === 'ELECTRICIAN' || val === 'SENIOR_ELECTRICIAN') {
+                        setEditDepartment('Electrical Utilities');
+                        setEditTitle(val === 'SENIOR_ELECTRICIAN' ? 'Senior Plant Electrician & Power Specialist' : 'Industrial Plant Electrician');
+                      } else {
+                        setEditDepartment(val);
+                        const matchedDept = departments.find(
+                          (d) => textValue(d.name).toLowerCase() === (val as string).toLowerCase()
+                        );
+                        if (matchedDept) {
+                          setEditTitle(`${matchedDept.name} Specialist`);
+                        }
                       }
                       if (isMechanicRole(val, val, '') && (!editUnit || editUnit === 'All Units') && factoryUnits.length > 0) {
                         setEditUnit(factoryUnits[0].code);
@@ -3742,20 +3930,27 @@ function SettingsContent() {
                     }}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold focus:ring-2 focus:ring-emerald-600 outline-none"
                   >
-                    {departments.length > 0 ? (
-                      departments.map((d) => (
+                    <option value="CEO">CEO / Executive</option>
+                    <option value="ADMIN">Administrator</option>
+                    <option value="ASSET_MANAGER">Asset Manager</option>
+                    <option value="SENIOR_MECHANIC">Senior Mechanic</option>
+                    <option value="MECHANIC">Mechanic</option>
+                    <option value="SENIOR_ELECTRICIAN">Senior Electrician (Electrical Utilities)</option>
+                    <option value="ELECTRICIAN">Electrician (Electrical Utilities)</option>
+                    <option value="EDP">EDP (Appliances)</option>
+                    <option value="STORE_PERSON">Store Person</option>
+                    {departments
+                      .filter((d) => !['edp', 'electrical utilities'].includes(textValue(d.name).trim().toLowerCase()))
+                      .map((d) => (
                         <option key={d.id} value={d.name}>
                           {d.name}
                         </option>
-                      ))
-                    ) : (
-                      <option value="" disabled>
-                        No departments created yet (add in Departments tab)
-                      </option>
-                    )}
-                    {editRole && !departments.some((d) => d.name === editRole) && (
-                      <option value={editRole}>{editRole}</option>
-                    )}
+                      ))}
+                    {editRole &&
+                      !['CEO', 'ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'MECHANIC', 'SENIOR_ELECTRICIAN', 'ELECTRICIAN', 'EDP', 'STORE_PERSON'].includes(String(editRole)) &&
+                      !departments.some((d) => d.name === editRole) && (
+                        <option value={editRole}>{editRole}</option>
+                      )}
                   </select>
                 </div>
               </div>
@@ -3967,6 +4162,8 @@ function SettingsContent() {
                   )}
                 </div>
               )}
+
+              <CategoryScopeSelector value={editAssignedCategories} onChange={setEditAssignedCategories} />
 
               <div>
                 <label className="block font-bold text-slate-700 mb-1">New Password (leave blank to keep unchanged)</label>

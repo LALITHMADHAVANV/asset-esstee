@@ -34,6 +34,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
 import { canAccessRoute, normalizeRole } from '@/lib/constants/roles';
+import { formatCategoryScopeLabel, isOverallCategoryAdmin } from '@/lib/constants/departments';
 import {
   subscribeParts,
   subscribeRepairs,
@@ -251,7 +252,9 @@ export function Sidebar() {
             items: [
               { label: 'Call Alert Reports', href: '/dashboard/call-reports', icon: PhoneCall },
               { label: 'Department KPI', href: '/dashboard/kpi', icon: Award },
-              { label: 'Settings', href: '/dashboard/settings', icon: Settings },
+              ...(isOverallCategoryAdmin(user)
+                ? [{ label: 'Settings', href: '/dashboard/settings', icon: Settings }]
+                : []),
             ],
           },
         ];
@@ -303,11 +306,12 @@ export function Sidebar() {
         ];
       }
 
-      // 3. MECHANIC, SERVICE_MECHANIC & ELECTRICIAN
+      // 3. MECHANIC, SERVICE_MECHANIC, ELECTRICIAN & EDP
       if (
         currentRole === 'MECHANIC' ||
         currentRole === 'SERVICE_MECHANIC' ||
-        currentRole === 'ELECTRICIAN'
+        currentRole === 'ELECTRICIAN' ||
+        currentRole === 'EDP'
       ) {
         return [
           {
@@ -429,11 +433,13 @@ export function Sidebar() {
     lowStockCount,
     departmentNavigation,
     userNavigation,
+    user,
   ]);
 
   const userInitial = useMemo(() => {
     if (user?.name) return user.name.charAt(0).toUpperCase();
     if (currentRole === 'CEO') return 'C';
+    if (currentRole === 'EDP') return 'E';
     return 'A';
   }, [currentRole, user]);
 
@@ -446,8 +452,11 @@ export function Sidebar() {
   }, [currentRole, user]);
 
   const userDisplayRole = useMemo(() => {
-    if (currentRole === 'ADMIN') return 'Administrator';
-    if (currentRole === 'ASSET_MANAGER') return 'Asset Manager';
+    if (currentRole === 'ADMIN' || currentRole === 'ASSET_MANAGER') {
+      return isOverallCategoryAdmin(user)
+        ? `Overall ${currentRole === 'ASSET_MANAGER' ? 'Asset Mgr' : 'Admin'}`
+        : formatCategoryScopeLabel(user?.assignedCategories);
+    }
     if (currentRole === 'HEAD_MECHANIC_MANAGER') return 'Head Mechanic Manager';
     if (currentRole === 'CEO') return 'Executive Director';
     if (currentRole === 'STORE_PERSON') return 'Store In-Charge';
@@ -456,8 +465,9 @@ export function Sidebar() {
     if (currentRole === 'SERVICE_MECHANIC') return 'Service Mechanic';
     if (currentRole === 'MECHANIC') return 'Line Mechanic';
     if (currentRole === 'ELECTRICIAN') return 'Plant Electrician';
+    if (currentRole === 'EDP') return 'EDP & Appliances';
     return currentRole?.toLowerCase().replace(/_/g, ' ') || 'Staff';
-  }, [currentRole]);
+  }, [currentRole, user]);
 
   const isRouteActive = (itemHref: string) => {
     const cleanPath = pathname.replace(/^\/[^/]+(?=\/dashboard)/, '');

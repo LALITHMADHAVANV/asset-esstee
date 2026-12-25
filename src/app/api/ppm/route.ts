@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getDatabase, TenantError } from '@/lib/mongodb';
 import { Machine, PPMSchedule } from '@/types/cmms';
 import { canManageOperations, isTechnicalRole } from '@/lib/constants/roles';
+import { getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
 import { notifyPpmAssignedPush } from '@/lib/services/pushNotificationService';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,22 @@ export async function GET(req: Request) {
   try {
     const db = await getDatabase(req);
     const ppm = await db.collection<PPMSchedule>('ppm_schedules').find({}).toArray();
-    const cleanPpm = ppm.map(({ _id, ...p }: PPMSchedule & { _id?: unknown }) => ({
+    let scopedPpm = ppm;
+    if (db.sessionUser && getUserAllowedCategories(db.sessionUser) !== 'ALL') {
+      const machines = await db
+        .collection<Machine>('machines')
+        .find({}, { projection: { _id: 0, id: 1, category: 1, type: 1 } })
+        .toArray();
+      const allowedMachineIds = new Set(
+        machines
+          .filter((m) => isCategoryAllowedForUser(db.sessionUser, m))
+          .map((m) => String(m.id || '').trim().toLowerCase())
+      );
+      scopedPpm = ppm.filter((p) =>
+        allowedMachineIds.has(String(p.machineId || '').trim().toLowerCase())
+      );
+    }
+    const cleanPpm = scopedPpm.map(({ _id, ...p }: PPMSchedule & { _id?: unknown }) => ({
       ...p,
       company: (p as PPMSchedule & { company?: string }).company || db.companyName,
       companySlug: db.tenant,

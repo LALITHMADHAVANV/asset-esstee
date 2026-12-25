@@ -13,6 +13,7 @@ import { MechanicDeskDashboard } from '@/components/dashboard/MechanicDeskDashbo
 import { StoreDashboard } from '@/components/dashboard/StoreDashboard';
 import { ExecutiveDashboard } from '@/components/dashboard/ExecutiveDashboard';
 import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
+import { getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
 import { normalizeRole } from '@/lib/constants/roles';
 
 import {
@@ -115,19 +116,33 @@ export default function DashboardPage() {
   const todayIstKey = toIstDateKey(new Date());
   const adminDateKey = ticketDate || todayIstKey;
 
-  // Scoped data by unit - strictly categorized based on what unit they handle for all mechanics & personnel except admin
+  // Scoped data by unit and category/department access
+  const hasCategoryRestriction = getUserAllowedCategories(user) !== 'ALL';
+
   const scopedMachines = useMemo(() => {
-    if (!effectiveUnit || effectiveUnit === 'All Units') return machines;
-    return machines.filter((m) => matchesUnit(m.unit, effectiveUnit));
-  }, [machines, effectiveUnit]);
+    const unitList =
+      !effectiveUnit || effectiveUnit === 'All Units'
+        ? machines
+        : machines.filter((m) => matchesUnit(m.unit, effectiveUnit));
+    if (!hasCategoryRestriction) return unitList;
+    return unitList.filter((m) => isCategoryAllowedForUser(user, m));
+  }, [machines, effectiveUnit, hasCategoryRestriction, user]);
 
   const scopedRepairs = useMemo(() => {
+    const machineIdSet = new Set(scopedMachines.map((m) => textValue((m.id || '')).toUpperCase()));
     const unitFiltered =
-      !effectiveUnit || effectiveUnit === 'All Units'
+      (!effectiveUnit || effectiveUnit === 'All Units') && !hasCategoryRestriction
         ? repairs
         : repairs.filter((r) => {
-            const machineIdSet = new Set(scopedMachines.map((m) => textValue((m.id || '')).toUpperCase()));
-            return !r.machineId || machineIdSet.has(textValue((r.machineId || '')).toUpperCase());
+            if (r.machineId && machineIdSet.has(textValue((r.machineId || '')).toUpperCase())) return true;
+            if (hasCategoryRestriction) {
+              return isCategoryAllowedForUser(user, {
+                category: r.assetCategory,
+                type: r.machineType,
+                id: r.machineId,
+              });
+            }
+            return !r.machineId;
           });
 
     if (!ticketDate) return unitFiltered;
@@ -135,13 +150,17 @@ export default function DashboardPage() {
       if (!r.reportedAt) return false;
       return toIstDateKey(r.reportedAt) === ticketDate;
     });
-  }, [repairs, scopedMachines, effectiveUnit, ticketDate]);
+  }, [repairs, scopedMachines, effectiveUnit, ticketDate, hasCategoryRestriction, user]);
 
   const scopedPpmSchedules = useMemo(() => {
-    if (!effectiveUnit || effectiveUnit === 'All Units') return ppmSchedules;
+    if ((!effectiveUnit || effectiveUnit === 'All Units') && !hasCategoryRestriction) return ppmSchedules;
     const machineIdSet = new Set(scopedMachines.map((m) => textValue((m.id || '')).toUpperCase()));
-    return ppmSchedules.filter((p) => !p.machineId || machineIdSet.has(textValue((p.machineId || '')).toUpperCase()));
-  }, [ppmSchedules, scopedMachines, effectiveUnit]);
+    return ppmSchedules.filter(
+      (p) =>
+        (p.machineId && machineIdSet.has(textValue((p.machineId || '')).toUpperCase())) ||
+        (!hasCategoryRestriction && !p.machineId)
+    );
+  }, [ppmSchedules, scopedMachines, effectiveUnit, hasCategoryRestriction]);
 
   const scopedParts = useMemo(() => {
     // Spare parts are factory-wide inventory, categorized and mapped by machine type
@@ -149,10 +168,14 @@ export default function DashboardPage() {
   }, [parts]);
 
   const scopedRequisitions = useMemo(() => {
-    if (!effectiveUnit || effectiveUnit === 'All Units') return requisitions;
+    if ((!effectiveUnit || effectiveUnit === 'All Units') && !hasCategoryRestriction) return requisitions;
     const machineIdSet = new Set(scopedMachines.map((m) => textValue((m.id || '')).toUpperCase()));
-    return requisitions.filter((r) => !r.machineId || machineIdSet.has(textValue((r.machineId || '')).toUpperCase()));
-  }, [requisitions, scopedMachines, effectiveUnit]);
+    return requisitions.filter(
+      (r) =>
+        (r.machineId && machineIdSet.has(textValue((r.machineId || '')).toUpperCase())) ||
+        (!hasCategoryRestriction && !r.machineId)
+    );
+  }, [requisitions, scopedMachines, effectiveUnit, hasCategoryRestriction]);
 
   // Admin Dashboard is scoped to today's IST data (or selected ticketDate) only
   const adminRepairs = useMemo(() => {
@@ -192,7 +215,7 @@ export default function DashboardPage() {
           onRefresh={fetchAllData}
           isLoading={dataLoading}
         />
-      ) : activeRole === 'MECHANIC' || activeRole === 'SERVICE_MECHANIC' || activeRole === 'ELECTRICIAN' ? (
+      ) : activeRole === 'MECHANIC' || activeRole === 'SERVICE_MECHANIC' || activeRole === 'ELECTRICIAN' || activeRole === 'EDP' ? (
         <MechanicDeskDashboard
           machines={scopedMachines}
           repairs={scopedRepairs}

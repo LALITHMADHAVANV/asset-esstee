@@ -13,6 +13,7 @@ export const ROLE_PASSWORDS: Record<UserRole, string> = {
   SERVICE_MECHANIC: 'mechanic123',
   SENIOR_ELECTRICIAN: 'senior123',
   ELECTRICIAN: 'electrician123',
+  EDP: 'edp123',
   STORE_PERSON: 'stores123',
 };
 
@@ -46,6 +47,8 @@ function resolveUserTitle(role: UserRole, companyName: string = 'Company'): stri
       return 'Senior Plant Electrician & Automation Lead';
     case 'ELECTRICIAN':
       return 'Industrial Plant Electrician';
+    case 'EDP':
+      return 'EDP & Appliances Specialist';
     case 'STORE_PERSON':
       return 'Tool Crib & Store In-Charge';
     case 'SERVICE_MECHANIC':

@@ -30,6 +30,7 @@ import { FACTORY_UNITS, matchesUnit } from '@/lib/constants/units';
 import { normalizeRole } from '@/lib/constants/roles';
 import { canonicalCompanySlug } from '@/lib/companyIdentity';
 import { getPpmChecklistItems } from '@/lib/ppmChecklist';
+import { resolveMachineDepartment, resolveUserTrade, resolveWorkTrade } from '@/lib/constants/departments';
 import { textValue } from '@/lib/textValue';
 import { LoadingWaveMark } from '@/components/layout/PageLoadingIndicator';
 
@@ -37,6 +38,7 @@ interface PublicTechItem {
   uid: string;
   name: string;
   role: string;
+  department?: string;
   unit: string;
   employeeId?: string;
 }
@@ -428,10 +430,22 @@ function ScannedAssetWorkspace({
     return FAULT_OPTIONS_BY_CATEGORY[cat] || FAULT_OPTIONS_BY_CATEGORY.MACHINE;
   }, [machine?.category, machine?.type, machine?.id]);
 
-  // Sort technicians: machine's unit first, then group by unit
+  // Sort technicians: matching department/trade and machine's unit first, then group by unit
   const groupedTechnicians = useMemo(() => {
     const machineUnit = machine?.unit || '';
+    const expectedTrade = machine
+      ? resolveWorkTrade({
+          machine,
+          category: machine.category,
+          machineType: machine.type,
+          machineId: machine.id,
+          department: machine.department,
+        })
+      : 'MECHANIC';
     const sorted = [...registeredTechs].sort((a, b) => {
+      const aTradeMatch = resolveUserTrade(a.role, a.department) === expectedTrade ? 1 : 0;
+      const bTradeMatch = resolveUserTrade(b.role, b.department) === expectedTrade ? 1 : 0;
+      if (aTradeMatch !== bTradeMatch) return bTradeMatch - aTradeMatch;
       const aMatch = machineUnit && matchesUnit(a.unit, machineUnit) ? 1 : 0;
       const bMatch = machineUnit && matchesUnit(b.unit, machineUnit) ? 1 : 0;
       if (aMatch !== bMatch) return bMatch - aMatch;
@@ -447,7 +461,7 @@ function ScannedAssetWorkspace({
       groups[key].push(tech);
     });
     return groups;
-  }, [registeredTechs, machine?.unit]);
+  }, [registeredTechs, machine]);
 
   const currentIstMonthLabel = useMemo(() => formatIstMonthKey(), []);
 
@@ -511,6 +525,11 @@ function ScannedAssetWorkspace({
   const handleBreakdownSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!machine) return;
+    const trimmedFault = faultType.trim();
+    if (!trimmedFault) {
+      showToast('Please enter a fault type', 'warning');
+      return;
+    }
     setIsSubmitting(true);
     setGuestTicketId(null);
 
@@ -532,7 +551,7 @@ function ScannedAssetWorkspace({
           line: machine.currentLine,
           reportedAt: new Date().toISOString(),
           reportedBy: reporter,
-          faultCategory: faultType,
+          faultCategory: trimmedFault,
           faultDetails: faultNotes.trim() || 'Logged via QR sticker scan.',
           urgency,
           attendedBy: attendedBy.trim() || null,
@@ -552,7 +571,7 @@ function ScannedAssetWorkspace({
           body: JSON.stringify({
             action: 'breakdown',
             machineId: machine.id,
-            faultCategory: faultType,
+            faultCategory: trimmedFault,
             notes: faultNotes.trim() || 'Logged via QR sticker scan.',
             urgency,
             attendedBy: attendedBy.trim() || null,
@@ -870,7 +889,7 @@ function ScannedAssetWorkspace({
                   {machine.unit || 'UNIT - 1'}
                 </span>
                 <span className="text-[11px] font-medium text-slate-500">
-                  {machine.area || machine.department || 'Sewing Floor'}
+                  {machine.area || resolveMachineDepartment(machine)}
                 </span>
               </div>
             </div>
@@ -1112,23 +1131,55 @@ function ScannedAssetWorkspace({
                   </div>
                 )}
 
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700 uppercase block">Fault Type *</label>
-                  <select
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="scan-fault-type-input" className="font-bold text-slate-700 uppercase block">
+                      Fault Type *
+                    </label>
+                    {faultType && (
+                      <button
+                        type="button"
+                        onClick={() => setFaultType('')}
+                        className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                      >
+                        Clear &amp; type
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="scan-fault-type-input"
+                    type="text"
                     required
+                    list="scan-fault-options"
                     value={faultType}
                     onChange={(e) => setFaultType(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800"
-                  >
-                    {!faultOptions.includes(faultType) && (
-                      <option value={faultType}>{faultType}</option>
-                    )}
+                    placeholder="Type fault type or choose a quick suggestion below..."
+                    className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 focus:bg-white transition"
+                  />
+                  <datalist id="scan-fault-options">
                     {faultOptions.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
+                      <option key={opt} value={opt} />
                     ))}
-                  </select>
+                  </datalist>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {faultOptions.map((opt) => {
+                      const active = faultType.trim() === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setFaultType(opt)}
+                          className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition cursor-pointer ${
+                            active
+                              ? 'bg-rose-50 text-rose-800 border-rose-300'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">

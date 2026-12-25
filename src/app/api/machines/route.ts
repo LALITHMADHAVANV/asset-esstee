@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getDatabase, TenantError } from '@/lib/mongodb';
+import { getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
 import { Machine } from '@/types/cmms';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,12 @@ export async function GET(req: Request) {
         id: { $regex: new RegExp(`^${specificId}$`, 'i') },
       });
       if (single) {
+        if (db.sessionUser && !isCategoryAllowedForUser(db.sessionUser, single)) {
+          return NextResponse.json(
+            { success: false, error: 'Asset belongs to a different category/department scope.' },
+            { status: 403 }
+          );
+        }
         const { _id, ...clean } = single as any;
         return NextResponse.json({ success: true, data: clean });
       }
@@ -23,7 +30,11 @@ export async function GET(req: Request) {
     }
 
     const machines = await db.collection<Machine>('machines').find({}).toArray();
-    const cleanMachines = (machines || []).map(({ _id, ...m }: any) => ({
+    const scopedMachines =
+      db.sessionUser && getUserAllowedCategories(db.sessionUser) !== 'ALL'
+        ? (machines || []).filter((m) => isCategoryAllowedForUser(db.sessionUser, m))
+        : machines || [];
+    const cleanMachines = scopedMachines.map(({ _id, ...m }: any) => ({
       ...m,
       company: m.company || db.companyName,
       companySlug: db.tenant,
@@ -47,6 +58,12 @@ export async function POST(req: Request) {
     }
 
     const db = await getDatabase(req);
+    if (db.sessionUser && !isCategoryAllowedForUser(db.sessionUser, machine)) {
+      return NextResponse.json(
+        { error: 'Your admin account is restricted to specific asset categories.' },
+        { status: 403 }
+      );
+    }
     machine.company = db.companyName;
     (machine as any).companySlug = db.tenant;
 
@@ -80,6 +97,22 @@ export async function PATCH(req: Request) {
     const { _id, ...safeUpdates } = updates;
     const db = await getDatabase(req);
 
+    if (db.sessionUser && getUserAllowedCategories(db.sessionUser) !== 'ALL') {
+      const existing = await db.collection<Machine>('machines').findOne({ id });
+      if (existing && !isCategoryAllowedForUser(db.sessionUser, existing)) {
+        return NextResponse.json(
+          { error: 'Your admin account is restricted to specific asset categories.' },
+          { status: 403 }
+        );
+      }
+      if (safeUpdates.category && !isCategoryAllowedForUser(db.sessionUser, safeUpdates)) {
+        return NextResponse.json(
+          { error: 'Cannot move asset outside your assigned category scope.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const result = await db.collection('machines').updateOne(
       { id },
       { $set: { ...safeUpdates, company: db.companyName, companySlug: db.tenant } }
@@ -107,6 +140,15 @@ export async function DELETE(req: Request) {
     }
 
     const db = await getDatabase(req);
+    if (db.sessionUser && getUserAllowedCategories(db.sessionUser) !== 'ALL') {
+      const existing = await db.collection<Machine>('machines').findOne({ id });
+      if (existing && !isCategoryAllowedForUser(db.sessionUser, existing)) {
+        return NextResponse.json(
+          { error: 'Your admin account is restricted to specific asset categories.' },
+          { status: 403 }
+        );
+      }
+    }
     const result = await db.collection('machines').deleteOne({ id });
 
     return NextResponse.json({

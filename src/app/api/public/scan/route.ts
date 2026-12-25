@@ -33,6 +33,7 @@ interface ScanUserDoc {
   _id?: unknown;
   name?: unknown;
   role?: unknown;
+  department?: unknown;
   unit?: unknown;
   employeeId?: unknown;
   status?: unknown;
@@ -426,7 +427,7 @@ export async function GET(req: Request) {
         .collection('users')
         .find(
           { status: { $ne: 'INACTIVE' } },
-          { projection: { _id: 0, uid: 1, name: 1, role: 1, unit: 1, employeeId: 1 } }
+          { projection: { _id: 0, uid: 1, name: 1, role: 1, department: 1, unit: 1, employeeId: 1 } }
         )
         .toArray(),
       db
@@ -443,6 +444,7 @@ export async function GET(req: Request) {
         uid: String(u.uid || ''),
         name: String(u.name || 'Technician'),
         role: String(u.role || 'MECHANIC'),
+        department: String(u.department || ''),
         unit: String(u.unit || 'All Units'),
         employeeId: String(u.employeeId || ''),
       }));

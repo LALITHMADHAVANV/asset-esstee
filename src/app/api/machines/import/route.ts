@@ -2,6 +2,7 @@ import { extractSessionToken, verifySessionToken } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 import { getDatabase, TenantError } from '@/lib/mongodb';
 import { AssetImportError, assetImportTemplate, readAssetImport, reviewAssetImport, saveAssetImport } from '@/lib/assetImport';
+import { getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,6 +35,15 @@ export async function POST(req: Request) {
     if (!(file instanceof File)) throw new AssetImportError('Choose an Excel or CSV file.');
     if (!['preview', 'import'].includes(String(action))) throw new AssetImportError('Preview the file before importing.');
     const reviewed = await reviewAssetImport(db.rawCollection('machines'), await readAssetImport(file));
+    if (getUserAllowedCategories(db.sessionUser) !== 'ALL') {
+      const unauthorizedRow = reviewed.rows.find((row) => !isCategoryAllowedForUser(db.sessionUser, row.asset));
+      if (unauthorizedRow) {
+        return NextResponse.json(
+          { error: `Row ${unauthorizedRow.row} (${unauthorizedRow.asset.id}) is outside your assigned asset category scope.` },
+          { status: 403 }
+        );
+      }
+    }
     if (action === 'preview') return NextResponse.json({ success: true, ...reviewed });
     if (reviewed.errors.length) return NextResponse.json({ error: 'Correct the invalid rows before importing. No assets were saved.', errors: reviewed.errors }, { status: 400 });
     const result = await saveAssetImport(db.rawCollection('machines'), reviewed.rows, db.companyName, db.tenant);

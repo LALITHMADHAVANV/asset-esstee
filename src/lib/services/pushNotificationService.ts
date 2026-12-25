@@ -1,6 +1,7 @@
 import type { Machine, PPMSchedule, RepairTicket } from '@/types/cmms';
 import type { TenantDb } from '@/lib/mongodb';
 import { matchesUnit } from '@/lib/constants/units';
+import { resolveUserTrade, resolveWorkTrade } from '@/lib/constants/departments';
 import { sendTelegramAlert } from './telegramService';
 
 export interface PpmAssignedPushInput {
@@ -36,6 +37,7 @@ export interface UnitRelocationPushInput {
 interface FcmUserDoc {
   name?: string;
   role?: string;
+  department?: string;
   unit?: string;
   fcmToken?: string;
   fcmTokens?: string[];
@@ -249,6 +251,15 @@ export async function notifyBreakdownPush({
         .toArray()) as FcmUserDoc[];
 
       const assigneeTarget = String(ticket.attendedBy || '').trim().toLowerCase();
+      const expectedTrade = resolveWorkTrade({
+        machine,
+        category: ticket.assetCategory || machine.category,
+        machineType: ticket.machineType || machine.type,
+        machineId: machine.id,
+        department: machine.department,
+        faultCategory: ticket.faultCategory,
+        faultDetails: ticket.faultDetails,
+      });
       const targetTokens = users
         .filter((u) => {
           if (assigneeTarget) {
@@ -258,10 +269,14 @@ export async function notifyBreakdownPush({
           const isRecipientRole =
             role === 'MECHANIC' ||
             role === 'ELECTRICIAN' ||
+            role === 'EDP' ||
             role === 'SENIOR_MECHANIC' ||
             role === 'SENIOR_ELECTRICIAN';
+          const userTrade = resolveUserTrade(u.role, u.department);
+          const tradeMatch =
+            role.startsWith('SENIOR_') ? true : userTrade === expectedTrade;
           const unitMatch = !u.unit || u.unit === 'All Units' || matchesUnit(u.unit, unit);
-          return isRecipientRole && unitMatch;
+          return isRecipientRole && tradeMatch && unitMatch;
         })
         .flatMap(extractUserFcmTokens);
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { textValue } from '@/lib/textValue';
+import { isCategoryAllowedForUser, resolveMachineDepartment } from '@/lib/constants/departments';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -81,6 +82,26 @@ export interface DepartmentDefinition {
 }
 
 const FACTORY_DEPARTMENTS: DepartmentDefinition[] = [
+  {
+    id: 'EDP',
+    name: 'EDP Department',
+    shortDesc: 'IT & Office Appliances: Laptops, TVs, Printers, Scanners & Peripherals',
+    head: 'EDP In-Charge',
+    icon: ShieldCheck,
+    color: 'text-violet-600 bg-violet-50 border-violet-200/80',
+    badgeBg: 'bg-violet-50 text-violet-700 border-violet-200',
+    accentBorder: 'border-l-violet-500',
+  },
+  {
+    id: 'Electrical Utilities',
+    name: 'Electrical Utilities',
+    shortDesc: 'Electricians Bay: Air Conditioners, High-Bay LEDs, Exhaust Fans, CCTV & Power',
+    head: 'Senior Plant Electrician',
+    icon: Zap,
+    color: 'text-amber-600 bg-amber-50 border-amber-200/80',
+    badgeBg: 'bg-amber-50 text-amber-700 border-amber-200',
+    accentBorder: 'border-l-amber-500',
+  },
   {
     id: 'Cutting Department',
     name: 'Fabric Cutting Department',
@@ -174,6 +195,12 @@ const FACTORY_DEPARTMENTS: DepartmentDefinition[] = [
 ];
 
 function getAssetDepartment(asset: Machine): FactoryDepartment {
+  if (asset.category === 'APPLIANCES') {
+    return resolveMachineDepartment(asset);
+  }
+  if (asset.category === 'UTILITY' || asset.category === 'LIGHT' || asset.category === 'FAN') {
+    return resolveMachineDepartment(asset);
+  }
   if (asset.department) return asset.department;
   const line = asset.currentLine || '';
   if (line.includes('Cutting')) return 'Cutting Department';
@@ -182,7 +209,7 @@ function getAssetDepartment(asset: Machine): FactoryDepartment {
   if (line.includes('Quality') || line.includes('Packing')) return 'Quality & Packing';
   if (line.includes('Warehouse')) return 'Warehouse & Storage';
   if (line.includes('Utilities') || line.includes('Boiler') || line.includes('Compressor'))
-    return 'Central Utilities & Plant';
+    return 'Electrical Utilities';
   if (line.includes('Buffer') || line.includes('Workshop') || line.includes('Maintenance'))
     return 'Maintenance Workshop';
   if (line.includes('Scrap') || line.includes('Salvage')) return 'Scrap Bay';
@@ -313,9 +340,12 @@ export default function FloorTrackerPage() {
 
   const [rawMachines, setRawMachines] = useState<Machine[]>([]);
   const machines = useMemo(() => {
-    if (isAdmin && selectedUnit === 'ALL') return rawMachines;
-    return rawMachines.filter((m) => matchesUnit(m.unit, effectiveUnit));
-  }, [rawMachines, isAdmin, selectedUnit, effectiveUnit]);
+    const unitScoped =
+      isAdmin && selectedUnit === 'ALL'
+        ? rawMachines
+        : rawMachines.filter((m) => matchesUnit(m.unit, effectiveUnit));
+    return unitScoped.filter((m) => isCategoryAllowedForUser(user, m));
+  }, [rawMachines, isAdmin, selectedUnit, effectiveUnit, user]);
 
   const [isMoveModalOpen, setIsMoveModalOpen] = useState(false);
   const [targetMoveMachineId, setTargetMoveMachineId] = useState('');
@@ -617,10 +647,16 @@ export default function FloorTrackerPage() {
 
   const handleCategoryChangeInForm = (cat: AssetCategory) => {
     setNewCategory(cat);
-    if (cat === 'LIGHT') {
-      setNewUtilitySubtype('LIGHT');
-    } else if (cat === 'FAN') {
-      setNewUtilitySubtype('FAN');
+    if (cat === 'APPLIANCES') {
+      setNewDepartment('EDP');
+      setNewLine('EDP' as FloorLine);
+    } else if (cat === 'UTILITY' || cat === 'LIGHT' || cat === 'FAN') {
+      setNewDepartment('Electrical Utilities');
+      setNewLine('Electrical Utilities' as FloorLine);
+      if (cat === 'LIGHT') setNewUtilitySubtype('LIGHT');
+      else if (cat === 'FAN') setNewUtilitySubtype('FAN');
+    } else {
+      setNewDepartment('Sewing Floor');
     }
   };
 
@@ -1778,11 +1814,12 @@ export default function FloorTrackerPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-xs font-semibold">
                   {[
                     { id: 'MACHINE', label: 'Machinery', icon: Wrench },
+                    { id: 'APPLIANCES', label: 'EDP / Appliance', icon: ShieldCheck },
                     { id: 'TABLE', label: 'Work Table', icon: LayoutGrid },
                     { id: 'CHAIR', label: 'Chair / Seat', icon: Armchair },
                     { id: 'VEHICLE', label: 'Vehicle', icon: Truck },
-                    { id: 'UTILITY', label: 'Plant Utility', icon: Flame },
-                  ].map((cat) => {
+                    { id: 'UTILITY', label: 'Electrical Utility', icon: Flame },
+                  ].filter((cat) => isCategoryAllowedForUser(user, { category: cat.id })).map((cat) => {
                     const CatIcon = cat.icon;
                     const isSelected = newCategory === cat.id;
                     return (

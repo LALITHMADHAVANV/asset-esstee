@@ -50,7 +50,7 @@ export interface MechanicDuty {
     urgency: 'CRITICAL' | 'WARNING';
     startedAt: string;
   }[];
-  trade?: 'MECHANIC' | 'ELECTRICIAN';
+  trade?: 'MECHANIC' | 'ELECTRICIAN' | 'EDP';
   unit?: string;
   zones?: string[];
 }
@@ -66,22 +66,40 @@ export const FACTORY_MECHANICS_ROSTER: MechanicDuty[] = [];
  */
 export function userToMechanicDuty(u: any): MechanicDuty {
   const roleStr = String(u.role || '').toUpperCase();
-  const isElectrician = roleStr.includes('ELECTRICIAN');
+  const deptStr = String(u.department || '').trim().toLowerCase();
+  const isEdp = roleStr.includes('EDP') || deptStr === 'edp';
+  const isElectrician = !isEdp && (roleStr.includes('ELECTRICIAN') || deptStr.includes('electrical'));
   const empId = u.employeeId || u.uid || 'TECH-01';
 
   return {
     id: empId,
     name: u.name || 'Technician',
-    trade: isElectrician ? 'ELECTRICIAN' : 'MECHANIC',
+    trade: isEdp ? 'EDP' : isElectrician ? 'ELECTRICIAN' : 'MECHANIC',
     unit: u.unit || 'UNIT - 1',
     zones: Array.isArray(u.zones) ? u.zones : (u.zone ? [u.zone] : []),
-    role: u.title || (isElectrician ? 'Plant Electrician' : 'Line Sewing Mechanic'),
+    role:
+      u.title ||
+      (isEdp
+        ? 'EDP & Appliances Specialist'
+        : isElectrician
+          ? 'Plant Electrician'
+          : 'Line Sewing Mechanic'),
     shift: 'General Shift (08:00 - 17:00)',
-    specialty: isElectrician ? 'Electrical & Automation Systems' : 'Sewing Machine Maintenance',
-    assignedLines: u.department || 'Sewing Floor',
+    specialty: isEdp
+      ? 'EDP & IT Appliances'
+      : isElectrician
+        ? 'Electrical Utilities & Power Systems'
+        : 'Sewing Machine Maintenance',
+    assignedLines:
+      u.department ||
+      (isEdp ? 'EDP' : isElectrician ? 'Electrical Utilities' : 'Sewing Floor'),
     status: (u.status === 'INACTIVE' ? 'ON_LEAVE' : 'ON_DUTY') as 'ON_DUTY' | 'STANDBY' | 'ON_LEAVE',
     phone: u.phone || '',
-    avatarColor: isElectrician ? 'bg-amber-600 text-white' : 'bg-indigo-600 text-white',
+    avatarColor: isEdp
+      ? 'bg-violet-600 text-white'
+      : isElectrician
+        ? 'bg-amber-600 text-white'
+        : 'bg-indigo-600 text-white',
     experienceYears: 5,
     toolbox: {
       kitCode: `TBX-${empId.replace(/[^a-zA-Z0-9]/g, '')}`,

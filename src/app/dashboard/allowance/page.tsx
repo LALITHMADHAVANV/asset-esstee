@@ -43,6 +43,8 @@ import {
 } from 'lucide-react';
 import { Machine, AssetCategory, RepairTicket, PPMSchedule } from '@/types/cmms';
 import { subscribeMachines, subscribeRepairs, subscribePPMSchedules } from '@/lib/services/cmmsService';
+import { useAuth } from '@/context/AuthContext';
+import { isCategoryAllowedForUser } from '@/lib/constants/departments';
 import { formatAssetLocation } from '@/lib/formatters';
 
 // Standard 5 categories
@@ -860,6 +862,7 @@ function getAllowanceData(
 // Monthly allowance calculation helpers
 
 export default function AllowancePage() {
+  const { user } = useAuth();
   const [machines, setMachines] = useState<Machine[]>([]);
   const [repairs, setRepairs] = useState<RepairTicket[]>([]);
   const [ppmList, setPpmList] = useState<PPMSchedule[]>([]);
@@ -920,9 +923,11 @@ export default function AllowancePage() {
     };
   }, []);
 
-  // Merge registered machines from MongoDB with the sample catalog
+  // Merge registered machines from MongoDB scoped by user's category/department access
   const allItems: AssetItem[] = useMemo(() => {
-    const dbItems: AssetItem[] = machines.map((m) => {
+    const dbItems: AssetItem[] = machines
+      .filter((m) => isCategoryAllowedForUser(user, m))
+      .map((m) => {
       const cat = mapToMainCategory(m.category);
       const catLabel =
         cat === 'MACHINE'
@@ -1021,7 +1026,7 @@ export default function AllowancePage() {
         predictedPreventiveCost,
       };
     });
-  }, [machines, repairs, ppmList]);
+  }, [machines, repairs, ppmList, user]);
 
   // Overall cost statistics
   const costTotals = useMemo(() => {
@@ -1570,13 +1575,13 @@ export default function AllowancePage() {
           icon: Armchair,
         },
         UTILITY: {
-          title: 'Electrical Utilities & Infrastructure',
+          title: 'Electrical Utilities (Electricians)',
           subtitle: 'Air conditioners, high-bay lights, fans & CCTV',
           icon: Zap,
         },
         APPLIANCES: {
-          title: 'Appliances & IT Assets',
-          subtitle: 'Laptops, TVs, printers & other appliances',
+          title: 'EDP & Appliances',
+          subtitle: 'Laptops, TVs, printers & other IT appliances',
           icon: Cpu,
         },
         VEHICLE: {
@@ -1865,7 +1870,7 @@ export default function AllowancePage() {
     {
       id: 'UTILITY' as MainCategory,
       title: 'Electrical Utilities',
-      subtitle: 'AC, Fan, Light, Camera',
+      subtitle: 'Electricians • AC, Fan, Light, Camera',
       icon: Zap,
       count: categoryCounts.UTILITY,
       totalAllowance: categoryAllowanceTotals.UTILITY.totalAllowance,
@@ -1877,8 +1882,8 @@ export default function AllowancePage() {
     },
     {
       id: 'APPLIANCES' as MainCategory,
-      title: 'Appliances',
-      subtitle: 'Laptops, TVs, Printers & Other Appliances',
+      title: 'EDP (Appliances)',
+      subtitle: 'EDP Dept • Laptops, TVs, Printers & Other Appliances',
       icon: Cpu,
       count: categoryCounts.APPLIANCES,
       totalAllowance: categoryAllowanceTotals.APPLIANCES.totalAllowance,
@@ -1901,7 +1906,7 @@ export default function AllowancePage() {
       isExpandable: true,
       isOpen: activeDrawer === 'VEHICLE',
     },
-  ];
+  ].filter((cat) => isCategoryAllowedForUser(user, { category: cat.id }));
 
   return (
     <div className="space-y-3.5 pt-0">

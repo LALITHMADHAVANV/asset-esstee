@@ -1,4 +1,5 @@
 import { canonicalCompanySlug } from './companyIdentity';
+import { normalizeCategoryScopeList } from './constants/departments';
 import { MongoClient, Db, Collection, Document, ObjectId } from 'mongodb';
 import { validateActiveCompany, getCompanyBySlug, CompanyRecord, ensureRegistryInitialized } from './registry';
 import { verifySessionToken, extractSessionToken, SessionPayload } from './auth';
@@ -418,6 +419,8 @@ export async function resolveTenantFromRequest(req: Request): Promise<{
     }
     sessionUser.role = account.role;
     sessionUser.email = account.email;
+    sessionUser.department = account.department;
+    sessionUser.assignedCategories = normalizeCategoryScopeList(account.assignedCategories);
     const path = new URL(req.url).pathname;
     if (req.method !== 'GET' && /\/api\/users$/.test(path) && !['ADMIN', 'ASSET_MANAGER'].includes(String(account.role).toUpperCase())) {
       throw new TenantError('Administrator access required.', 403, 'FORBIDDEN');

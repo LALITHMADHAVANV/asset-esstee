@@ -73,12 +73,14 @@ import {
 import { matchesUnit, isUserAdmin, getUserScopedUnit } from '@/lib/constants/units';
 import { normalizeRole } from '@/lib/constants/roles';
 
+import { resolveWorkTrade, resolveUserTrade, getUserAllowedCategories, isCategoryAllowedForUser } from '@/lib/constants/departments';
+
 // Available factory technicians with assigned plant units for smart unit-targeted dispatch
 export interface TechnicianRosterItem {
   name: string;
   role: string;
   phone: string;
-  trade: 'MECHANIC' | 'ELECTRICIAN';
+  trade: 'MECHANIC' | 'ELECTRICIAN' | 'EDP';
   unit: string;
 }
 
@@ -95,6 +97,7 @@ export type RoleScope =
   | 'ALL_ROLES'
   | 'ROLE_MECHANIC'
   | 'ROLE_ELECTRICIAN'
+  | 'ROLE_EDP'
   | 'ROLE_STORE'
   | 'ROLE_SUPERVISOR'
   | 'ROLE_EXECUTIVE';
@@ -119,7 +122,7 @@ export interface UnifiedNotificationItem {
   elapsedSeconds: number;
   isUnattended5Mins: boolean;
   targetRoles: UserRole[] | 'ALL';
-  targetTrade?: 'MECHANIC' | 'ELECTRICIAN' | 'ALL';
+  targetTrade?: 'MECHANIC' | 'ELECTRICIAN' | 'EDP' | 'ALL';
   rawRepair?: RepairTicket;
   rawPpm?: PPMSchedule;
   rawPart?: SparePart;
@@ -197,18 +200,24 @@ export default function NotificationsPage() {
         return (
           role.includes('MECH') ||
           role.includes('ELEC') ||
+          role.includes('EDP') ||
           role.includes('TECH') ||
           role.includes('MAINT')
         );
       })
       .map((u) => {
-        const role = String(u.role || '').toUpperCase();
-        const isElectrician = role.includes('ELEC');
+        const trade = resolveUserTrade(u.role, u.department);
         return {
           name: u.name || 'Technician',
-          role: u.title || (isElectrician ? 'Plant Electrician' : 'Line Sewing Mechanic'),
+          role:
+            u.title ||
+            (trade === 'EDP'
+              ? 'EDP & Appliances Specialist'
+              : trade === 'ELECTRICIAN'
+                ? 'Plant Electrician'
+                : 'Line Sewing Mechanic'),
           phone: u.phone || '',
-          trade: isElectrician ? 'ELECTRICIAN' : 'MECHANIC',
+          trade,
           unit: u.unit || 'UNIT - 1',
         };
       });
@@ -257,26 +266,6 @@ export default function NotificationsPage() {
 
 
 
-  // Helper to determine if a defect is electrical
-  const isElectricalDefect = (faultCategory?: string, faultDetails?: string, machineType?: string) => {
-    const text = `${faultCategory || ''} ${faultDetails || ''} ${machineType || ''}`.toLowerCase();
-    return (
-      text.includes('motor') ||
-      text.includes('elec') ||
-      text.includes('power') ||
-      text.includes('fuse') ||
-      text.includes('sensor') ||
-      text.includes('switch') ||
-      text.includes('inverter') ||
-      text.includes('servo') ||
-      text.includes('circuit') ||
-      text.includes('wire') ||
-      text.includes('cable') ||
-      text.includes('display') ||
-      text.includes('panel')
-    );
-  };
-
   // Build unified notification items from live streams & seeds
   const allNotifications = useMemo(() => {
     const list: UnifiedNotificationItem[] = [];
@@ -308,12 +297,22 @@ export default function NotificationsPage() {
       // Scoped Unit of the broken machine
       const machineUnit = rep.unit || matchingMachine?.unit || (rep as any).unit || 'UNIT - 1';
 
-      // Trade determination
-      const isElec = isElectricalDefect(rep.faultCategory, rep.faultDetails, rep.machineType);
-      const targetTrade: 'ELECTRICIAN' | 'MECHANIC' = isElec ? 'ELECTRICIAN' : 'MECHANIC';
-      const targetRoles: UserRole[] = isElec
-        ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'ADMIN', 'ASSET_MANAGER']
-        : ['MECHANIC', 'SENIOR_MECHANIC', 'ADMIN', 'ASSET_MANAGER'];
+      // Trade determination (EDP for Appliances, Electrician for Electrical Utilities, Mechanic for Machinery)
+      const targetTrade = resolveWorkTrade({
+        machine: matchingMachine,
+        category: rep.assetCategory || matchingMachine?.category,
+        machineType: rep.machineType || matchingMachine?.type,
+        machineId: rep.machineId,
+        department: matchingMachine?.department,
+        faultCategory: rep.faultCategory,
+        faultDetails: rep.faultDetails,
+      });
+      const targetRoles: UserRole[] =
+        targetTrade === 'EDP'
+          ? ['EDP', 'ADMIN', 'ASSET_MANAGER']
+          : targetTrade === 'ELECTRICIAN'
+            ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'ADMIN', 'ASSET_MANAGER']
+            : ['MECHANIC', 'SENIOR_MECHANIC', 'ADMIN', 'ASSET_MANAGER'];
 
       if (isOver5Mins) {
         list.push({
@@ -393,11 +392,21 @@ export default function NotificationsPage() {
         const stationNo = matchingMachine?.stationNo || 'Station 01';
         const unit = ppm.unit || matchingMachine?.unit || 'UNIT - 1';
 
-        const isElec = textValue(ppm.task)?.toLowerCase().includes('elec') || textValue(ppm.task)?.toLowerCase().includes('motor');
-        const targetTrade: 'ELECTRICIAN' | 'MECHANIC' = isElec ? 'ELECTRICIAN' : 'MECHANIC';
-        const targetRoles: UserRole[] = isElec
-          ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'ADMIN', 'ASSET_MANAGER']
-          : ['MECHANIC', 'SENIOR_MECHANIC', 'ADMIN', 'ASSET_MANAGER'];
+        const targetTrade = resolveWorkTrade({
+          machine: matchingMachine,
+          category: matchingMachine?.category,
+          machineType: matchingMachine?.type,
+          machineId: ppm.machineId,
+          department: matchingMachine?.department,
+          faultCategory: ppm.task,
+          faultDetails: ppm.technicianNotes,
+        });
+        const targetRoles: UserRole[] =
+          targetTrade === 'EDP'
+            ? ['EDP', 'ADMIN', 'ASSET_MANAGER']
+            : targetTrade === 'ELECTRICIAN'
+              ? ['ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'ADMIN', 'ASSET_MANAGER']
+              : ['MECHANIC', 'SENIOR_MECHANIC', 'ADMIN', 'ASSET_MANAGER'];
 
         const statusPrefix = isInProgress
           ? '🔧 PPM In Progress'
@@ -558,6 +567,14 @@ export default function NotificationsPage() {
           item.targetRoles === 'ALL'
         );
       }
+      if (currentRole === 'EDP') {
+        return (
+          item.targetTrade === 'EDP' ||
+          item.targetTrade === 'ALL' ||
+          (Array.isArray(item.targetRoles) && item.targetRoles.includes('EDP')) ||
+          item.targetRoles === 'ALL'
+        );
+      }
       if (currentRole === 'STORE_PERSON') {
         return (
           item.category === 'LOW_STOCK' ||
@@ -580,6 +597,19 @@ export default function NotificationsPage() {
           (Array.isArray(item.targetRoles) && item.targetRoles.includes('CEO'))
         );
       }
+      if (getUserAllowedCategories(user) !== 'ALL' && item.machineId) {
+        const m = machines.find(
+          (x) => textValue(x.id).toLowerCase() === textValue(item.machineId).toLowerCase()
+        );
+        if (m) return isCategoryAllowedForUser(user, m);
+        if (item.rawRepair) {
+          return isCategoryAllowedForUser(user, {
+            category: item.rawRepair.assetCategory,
+            type: item.rawRepair.machineType,
+            id: item.machineId,
+          });
+        }
+      }
     }
 
     if (scope === 'ROLE_MECHANIC') {
@@ -592,6 +622,12 @@ export default function NotificationsPage() {
       return (
         item.targetTrade === 'ELECTRICIAN' ||
         (Array.isArray(item.targetRoles) && item.targetRoles.includes('ELECTRICIAN'))
+      );
+    }
+    if (scope === 'ROLE_EDP') {
+      return (
+        item.targetTrade === 'EDP' ||
+        (Array.isArray(item.targetRoles) && item.targetRoles.includes('EDP'))
       );
     }
     if (scope === 'ROLE_STORE') {
@@ -718,8 +754,11 @@ export default function NotificationsPage() {
     currentRole === 'CEO' ||
     currentRole === 'ASSET_MANAGER';
 
-  // Only line floor mechanics & electricians can attend directly on the floor
-  const canAttendDirectly = currentRole === 'MECHANIC' || currentRole === 'ELECTRICIAN';
+  // Only line floor mechanics, electricians & EDP engineers can attend directly on the floor
+  const canAttendDirectly =
+    currentRole === 'MECHANIC' ||
+    currentRole === 'ELECTRICIAN' ||
+    currentRole === 'EDP';
 
   const handleStartPPMFromNotification = async (ppm: PPMSchedule) => {
     try {
@@ -737,7 +776,13 @@ export default function NotificationsPage() {
   // Immediate "Attend Work Myself" handler (field technicians only)
   const handleAttendNow = async (item: UnifiedNotificationItem) => {
     try {
-      const technicianName = user?.name || (currentRole === 'ELECTRICIAN' ? 'Plant Electrician' : 'Line Mechanic');
+      const technicianName =
+        user?.name ||
+        (currentRole === 'EDP'
+          ? 'EDP Specialist'
+          : currentRole === 'ELECTRICIAN'
+            ? 'Plant Electrician'
+            : 'Line Mechanic');
       if (item.rawRepair) {
         await startRepairTicket(item.rawRepair.id, technicianName);
       }
@@ -801,7 +846,9 @@ export default function NotificationsPage() {
       case 'ROLE_MECHANIC':
         return 'Line Mechanics (Sewing)';
       case 'ROLE_ELECTRICIAN':
-        return 'Plant Electricians (Electrical)';
+        return 'Plant Electricians (Electrical Utilities)';
+      case 'ROLE_EDP':
+        return 'EDP Department (Appliances)';
       case 'ROLE_STORE':
         return 'Tool Crib & Central Stores';
       case 'ROLE_SUPERVISOR':
@@ -1148,7 +1195,8 @@ export default function NotificationsPage() {
               <option value="MY_ROLE">Scoped to My Role ({currentRole.replace(/_/g, ' ')})</option>
               <option value="ALL_ROLES">All Roles (Full Overview)</option>
               <option value="ROLE_MECHANIC">Sewing Line Mechanics</option>
-              <option value="ROLE_ELECTRICIAN">Plant Electricians</option>
+              <option value="ROLE_ELECTRICIAN">Plant Electricians (Electrical Utilities)</option>
+              <option value="ROLE_EDP">EDP Department (Appliances)</option>
               <option value="ROLE_STORE">Tool Crib &amp; Stores</option>
               <option value="ROLE_SUPERVISOR">Supervisors &amp; In-Charges</option>
               <option value="ROLE_EXECUTIVE">Executive / CEO Capex</option>

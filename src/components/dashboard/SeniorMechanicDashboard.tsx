@@ -111,7 +111,7 @@ export function SeniorMechanicDashboard({
   const [ticketSearch, setTicketSearch] = useState('');
   const [ticketFilter, setTicketFilter] = useState<'ALL' | 'CRITICAL' | 'IN_PROGRESS' | 'UNASSIGNED' | 'COMPLETED'>('ALL');
   const [lineFilter, setLineFilter] = useState<string>('ALL');
-  const [rosterTradeFilter, setRosterTradeFilter] = useState<'ALL' | 'MECHANIC' | 'ELECTRICIAN'>(
+  const [rosterTradeFilter, setRosterTradeFilter] = useState<'ALL' | 'MECHANIC' | 'ELECTRICIAN' | 'EDP'>(
     isElectrician ? 'ELECTRICIAN' : 'ALL'
   );
 
@@ -208,7 +208,7 @@ export function SeniorMechanicDashboard({
       .then((data) => {
         if (data.users && Array.isArray(data.users)) {
           const techs = data.users.filter((u: any) =>
-            ['MECHANIC', 'SENIOR_MECHANIC', 'ELECTRICIAN', 'SENIOR_ELECTRICIAN'].includes(u.role)
+            ['MECHANIC', 'SENIOR_MECHANIC', 'ELECTRICIAN', 'SENIOR_ELECTRICIAN', 'EDP'].includes(u.role)
           );
           if (techs.length > 0) {
             setRegisteredTechs(techs.map(userToMechanicDuty));
@@ -1157,6 +1157,14 @@ export function SeniorMechanicDashboard({
                   }`}
                 >
                   Elec
+                </button>
+                <button
+                  onClick={() => setRosterTradeFilter('EDP')}
+                  className={`px-2 py-0.5 rounded-md ${
+                    rosterTradeFilter === 'EDP' ? 'bg-white shadow text-slate-900' : 'text-slate-500'
+                  }`}
+                >
+                  EDP
                 </button>
               </div>
             </div>
