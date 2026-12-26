@@ -47,6 +47,8 @@ export default function QuotationApprovalsPage() {
     'HEAD_MECHANIC_MANAGER',
     'SENIOR_MECHANIC',
     'SENIOR_ELECTRICIAN',
+    'EDP_MANAGER',
+    'MANAGER',
     'STORE_PERSON',
   ].includes(currentRole);
 

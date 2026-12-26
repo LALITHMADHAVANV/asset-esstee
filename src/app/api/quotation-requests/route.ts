@@ -16,11 +16,33 @@ type StoredQuotationRequest = QuotationApprovalRequest & Document & {
   companySlug?: string;
 };
 
-function requireRole(
-  role: string,
-  allowed: Array<'CEO' | 'ADMIN' | 'ASSET_MANAGER' | 'SENIOR_MECHANIC' | 'SENIOR_ELECTRICIAN' | 'STORE_PERSON'>
-) {
-  if (!allowed.includes(normalizeRole(role) as typeof allowed[number])) {
+const QUOTATION_VIEW_ROLES = new Set([
+  'CEO',
+  'ADMIN',
+  'ASSET_MANAGER',
+  'HEAD_MECHANIC_MANAGER',
+  'SENIOR_MECHANIC',
+  'SENIOR_ELECTRICIAN',
+  'EDP_MANAGER',
+  'MANAGER',
+  'STORE_PERSON',
+]);
+
+const QUOTATION_SUBMIT_ROLES = new Set([
+  'ADMIN',
+  'ASSET_MANAGER',
+  'HEAD_MECHANIC_MANAGER',
+  'SENIOR_MECHANIC',
+  'SENIOR_ELECTRICIAN',
+  'EDP_MANAGER',
+  'MANAGER',
+  'STORE_PERSON',
+]);
+
+const QUOTATION_REVIEW_ROLES = new Set(['CEO', 'ADMIN', 'ASSET_MANAGER']);
+
+function requireRole(role: string, allowed: Set<string>) {
+  if (!allowed.has(normalizeRole(role))) {
     throw new TenantError('You do not have permission to access quotation requests.', 403, 'FORBIDDEN');
   }
 }
@@ -63,7 +85,7 @@ export async function GET(req: Request) {
     const db = await getDatabase(req);
     const role = db.sessionUser?.role;
     if (!role) throw new TenantError('Please sign in to view quotation requests.', 401, 'AUTH_REQUIRED');
-    requireRole(role, ['CEO', 'ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN', 'STORE_PERSON']);
+    requireRole(role, QUOTATION_VIEW_ROLES);
 
     const collection = db.rawCollection<StoredQuotationRequest>('quotation_requests');
     const attachmentId = new URL(req.url).searchParams.get('attachment');
@@ -105,7 +127,7 @@ export async function POST(req: Request) {
     const db = await getDatabase(req);
     const sessionUser = db.sessionUser;
     if (!sessionUser) throw new TenantError('Please sign in to submit a quotation request.', 401, 'AUTH_REQUIRED');
-    requireRole(sessionUser.role, ['ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN', 'STORE_PERSON']);
+    requireRole(sessionUser.role, QUOTATION_SUBMIT_ROLES);
 
     let form: FormData;
     try {
@@ -187,7 +209,7 @@ export async function PATCH(req: Request) {
     const db = await getDatabase(req);
     const sessionUser = db.sessionUser;
     if (!sessionUser) throw new TenantError('Please sign in to review quotation requests.', 401, 'AUTH_REQUIRED');
-    requireRole(sessionUser.role, ['CEO', 'ADMIN', 'ASSET_MANAGER']);
+    requireRole(sessionUser.role, QUOTATION_REVIEW_ROLES);
 
     let body: unknown;
     try {

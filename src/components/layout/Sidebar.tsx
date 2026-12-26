@@ -210,7 +210,9 @@ export function Sidebar() {
                 href: '/dashboard/relocation-requests',
                 icon: ArrowRightLeft,
               },
-              ...(currentRole === 'ADMIN' || currentRole === 'ASSET_MANAGER'
+              ...(currentRole === 'ADMIN' ||
+              currentRole === 'ASSET_MANAGER' ||
+              currentRole === 'HEAD_MECHANIC_MANAGER'
                 ? [{ label: 'Quotation Approvals', href: '/dashboard/quotation-approvals', icon: FileCheck2 }]
                 : []),
               {
