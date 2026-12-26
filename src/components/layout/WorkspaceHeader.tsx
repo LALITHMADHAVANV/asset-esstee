@@ -71,6 +71,7 @@ const WORKSPACE_ROUTES: WorkspaceRouteItem[] = [
   { label: 'Asset', href: '/dashboard/asset-types', group: 'Asset Management', keywords: 'equipment fleet asset types' },
   { label: 'Asset Registration', href: '/dashboard/machines', group: 'Asset Management', keywords: 'machines qr register import' },
   { label: 'Mechanic Indents', href: '/dashboard/store-inbox', group: 'Store & Spares', keywords: 'store inbox requisitions indents' },
+  { label: 'Issue Spare (Locations)', href: '/dashboard/store-issue', group: 'Store & Spares', keywords: 'issue move spare factory unit zone location' },
   { label: 'Stock Maintenance', href: '/dashboard/inventory', group: 'Store & Spares', keywords: 'inventory spares stock parts' },
   { label: 'Department KPI', href: '/dashboard/kpi', group: 'People', keywords: 'kpi metrics performance' },
   { label: 'Active TNAs', href: '/dashboard/active-tna', group: 'Department', keywords: 'active tna milestones' },

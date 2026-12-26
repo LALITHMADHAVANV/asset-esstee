@@ -180,6 +180,11 @@ export function Navbar() {
             icon: LayoutDashboard,
           },
           {
+            label: 'Issue Spare',
+            href: '/dashboard/store-issue',
+            icon: Wrench,
+          },
+          {
             label: 'Mechanic Indents',
             href: '/dashboard/store-inbox',
             icon: PackageCheck,

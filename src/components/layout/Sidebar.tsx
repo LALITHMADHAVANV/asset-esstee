@@ -344,6 +344,11 @@ export function Sidebar() {
             items: [
               { label: 'Store Overview', href: '/dashboard', icon: LayoutDashboard },
               {
+                label: 'Issue Spare (Locations)',
+                href: '/dashboard/store-issue',
+                icon: ArrowRightLeft,
+              },
+              {
                 label: 'Mechanic Indents',
                 href: '/dashboard/store-inbox',
                 icon: PackageCheck,

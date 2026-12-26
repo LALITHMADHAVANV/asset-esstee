@@ -170,6 +170,7 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
   if (role === 'STORE_PERSON') {
     const storeAllowed = [
       '/dashboard',
+      '/dashboard/store-issue',
       '/dashboard/store-inbox',
       '/dashboard/inventory',
       '/dashboard/quotation-approvals',

@@ -36,34 +36,16 @@ import {
   Zap,
 } from 'lucide-react';
 import { Machine, RepairTicket, PPMSchedule, SparePart, PartRequisition, RequisitionItem } from '@/types/cmms';
-import { adjustPartStock, restockPart, createRequisition, sendAppNotification } from '@/lib/services/cmmsService';
+import { restockPart, createRequisition, sendAppNotification } from '@/lib/services/cmmsService';
+import {
+  StoreIssueRecord,
+  loadStoreIssueRecords,
+  saveStoreIssueRecords,
+  STORE_ISSUES_UPDATED_EVENT,
+} from '@/lib/services/storeIssueService';
 import { FACTORY_MECHANICS_ROSTER, MechanicDuty, userToMechanicDuty } from '@/lib/constants/mechanics';
-import { getStoreLocationCatalog } from '@/lib/constants/units';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
-
-interface StoreIssueRecord {
-  id: string; // e.g. SLIP-1082
-  date: string; // ISO string or formatted
-  mechanicId: string;
-  mechanicName: string;
-  targetUnit?: string;
-  targetZone?: string;
-  targetLine: string;
-  targetMachineId?: string;
-  partId: string;
-  partName: string;
-  sku: string;
-  quantity: number;
-  unit: string;
-  oldPartReturned: boolean;
-  remarks?: string;
-  storekeeper: string;
-  receivedByPerson?: string;
-  receiverEmpId?: string;
-  receiverPhone?: string;
-  notificationSent?: boolean;
-}
 
 interface DraftIndentItem {
   id: string;
@@ -86,34 +68,7 @@ interface StoreDashboardProps {
   isLoading?: boolean;
 }
 
-// Local storage key for persistent store issue ledger
-const STORAGE_STORE_ISSUES = 'cmms_store_issues';
-
-const DEMO_STORE_SLIPS = new Map<string, string>([
-  ['SLIP-1082', 'MC-OVK-101'],
-  ['SLIP-1081', 'MC-SNLS-102'],
-  ['SLIP-1079', 'MC-BTN-103'],
-]);
-
-function loadInitialStoreIssueRecords(): StoreIssueRecord[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(STORAGE_STORE_ISSUES);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const cleaned = parsed.filter(
-      (item: StoreIssueRecord) => DEMO_STORE_SLIPS.get(item?.id) !== item?.targetMachineId
-    );
-    if (cleaned.length !== parsed.length) {
-      localStorage.setItem(STORAGE_STORE_ISSUES, JSON.stringify(cleaned));
-    }
-    return cleaned;
-  } catch {
-    return [];
-  }
-}
-
+// Store issue ledger state synced via shared storeIssueService
 export function StoreDashboard({
   machines = [],
   repairs = [],
@@ -129,20 +84,25 @@ export function StoreDashboard({
   const { showToast } = useToast();
 
   // ─── 1. MECHANIC ISSUE LOG STATE (REPORT 1) ──────────────────────
-  const [issueRecords, setIssueRecords] = useState<StoreIssueRecord[]>(loadInitialStoreIssueRecords);
+  const [issueRecords, setIssueRecords] = useState<StoreIssueRecord[]>(loadStoreIssueRecords);
   const [issueSearch, setIssueSearch] = useState('');
   const [selectedMechanicFilter, setSelectedMechanicFilter] = useState('ALL');
   const [scrapReturnFilter, setScrapReturnFilter] = useState<'ALL' | 'RETURNED' | 'PENDING'>('ALL');
 
-  const saveIssueRecords = (records: StoreIssueRecord[]) => {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncLedger = () => setIssueRecords(loadStoreIssueRecords());
+    window.addEventListener(STORE_ISSUES_UPDATED_EVENT, syncLedger);
+    window.addEventListener('storage', syncLedger);
+    return () => {
+      window.removeEventListener(STORE_ISSUES_UPDATED_EVENT, syncLedger);
+      window.removeEventListener('storage', syncLedger);
+    };
+  }, []);
+
+  const updateIssueRecords = (records: StoreIssueRecord[]) => {
     setIssueRecords(records);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(STORAGE_STORE_ISSUES, JSON.stringify(records));
-      } catch {
-        // Ignore
-      }
-    }
+    saveStoreIssueRecords(records);
   };
 
   // Toggle Scrap Return status
@@ -150,7 +110,7 @@ export function StoreDashboard({
     const updated = issueRecords.map((r) =>
       r.id === id ? { ...r, oldPartReturned: !r.oldPartReturned } : r
     );
-    saveIssueRecords(updated);
+    updateIssueRecords(updated);
     showToast('Scrap return status updated!', 'info');
   };
 
@@ -295,242 +255,20 @@ export function StoreDashboard({
 
   const activeStaffRoster = registeredStaff.length > 0 ? registeredStaff : FACTORY_MECHANICS_ROSTER;
 
-  const [isIssueModalOpen, setIsIssueModalOpen] = useState(false);
-  const [issueMechanicId, setIssueMechanicId] = useState('');
-  const [issuePartId, setIssuePartId] = useState('');
-  const [issueQty, setIssueQty] = useState(1);
-  const [locationRevision, setLocationRevision] = useState(0);
-  const [issueUnit, setIssueUnit] = useState(() =>
-    user?.unit && user.unit !== 'All Units' ? user.unit : ''
-  );
-  const [issueZone, setIssueZone] = useState('');
-  const [issueLine, setIssueLine] = useState('');
-  const [issueCustomLocation, setIssueCustomLocation] = useState('');
-  const [issueMachineId, setIssueMachineId] = useState('');
-  const [issueOldReturned, setIssueOldReturned] = useState(true);
-  const [issueRemarks, setIssueRemarks] = useState('');
-  const [receivedByPerson, setReceivedByPerson] = useState('');
-  const [receiverEmpId, setReceiverEmpId] = useState('');
-  const [receiverPhone, setReceiverPhone] = useState('');
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onLocChange = () => setLocationRevision((v) => v + 1);
-    window.addEventListener('cmms_settings_factory_units_changed', onLocChange);
-    window.addEventListener('storage', onLocChange);
-    return () => {
-      window.removeEventListener('cmms_settings_factory_units_changed', onLocChange);
-      window.removeEventListener('storage', onLocChange);
-    };
-  }, []);
-
-  const locationCatalog = useMemo(() => {
-    void locationRevision;
-    return getStoreLocationCatalog(machines);
-  }, [machines, locationRevision]);
-
-  const selectedUnitNode = useMemo(() => {
-    if (locationCatalog.length === 0) return null;
-    if (issueUnit) {
-      const exact = locationCatalog.find((u) => u.code === issueUnit);
-      if (exact) return exact;
-    }
-    if (user?.unit && user.unit !== 'All Units') {
-      const userMatch = locationCatalog.find((u) => u.code === user.unit);
-      if (userMatch) return userMatch;
-    }
-    return locationCatalog[0];
-  }, [locationCatalog, issueUnit, user]);
-
-  const effectiveIssueUnit = selectedUnitNode?.code || issueUnit || 'UNIT - 1';
-  const availableZones = useMemo(() => selectedUnitNode?.zones || [], [selectedUnitNode]);
-
-  const selectedZoneNode = useMemo(() => {
-    if (availableZones.length === 0) return null;
-    if (issueZone) {
-      const found = availableZones.find((z) => z.name === issueZone || z.id === issueZone);
-      if (found) return found;
-    }
-    return availableZones[0];
-  }, [availableZones, issueZone]);
-
-  const effectiveIssueZone = selectedZoneNode?.name || issueZone || '';
-  const availableLines = useMemo(() => selectedZoneNode?.lines || [], [selectedZoneNode]);
-
-  const effectiveIssueLine = useMemo(() => {
-    if (issueLine === '__CUSTOM__') return '__CUSTOM__';
-    if (issueLine && availableLines.includes(issueLine)) return issueLine;
-    return availableLines[0] || '__CUSTOM__';
-  }, [availableLines, issueLine]);
-
-  const filteredMachinesForLocation = useMemo(() => {
-    return machines.filter((m) => {
-      if (effectiveIssueUnit && m.unit && m.unit !== effectiveIssueUnit) return false;
-      if (effectiveIssueZone && m.zone) {
-        const zLower = effectiveIssueZone.toLowerCase();
-        const mZoneLower = String(m.zone).toLowerCase();
-        if (!zLower.includes(mZoneLower) && !mZoneLower.includes(zLower)) return false;
-      }
-      return true;
-    });
-  }, [machines, effectiveIssueUnit, effectiveIssueZone]);
-
-  // Default to first staff member when roster loads
-  useEffect(() => {
-    if (activeStaffRoster.length > 0 && (!issueMechanicId || !activeStaffRoster.some((m) => m.id === issueMechanicId))) {
-      setIssueMechanicId(activeStaffRoster[0].id);
-      setReceivedByPerson(activeStaffRoster[0].name);
-      setReceiverEmpId(activeStaffRoster[0].id);
-    }
-  }, [activeStaffRoster, issueMechanicId]);
-
-  // Sync default receiver details when mechanic changes
-  useEffect(() => {
-    const m = activeStaffRoster.find((mech) => mech.id === issueMechanicId);
-    if (m) {
-      setReceivedByPerson(m.name);
-      setReceiverEmpId(m.id);
-    }
-  }, [issueMechanicId, activeStaffRoster]);
-
-  // Selected part in issue modal
-  const selectedPartForIssue = useMemo(() => {
-    return parts.find((p) => p.partId === issuePartId) || parts[0];
-  }, [parts, issuePartId]);
-
-  // Set default part on modal open
-  useEffect(() => {
-    if (parts.length > 0 && !issuePartId) {
-      setIssuePartId(parts[0].partId);
-    }
-  }, [parts, issuePartId]);
-
-  const handleConfirmIssue = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedPartForIssue) return;
-
-    if (issueQty <= 0) {
-      showToast('Quantity must be greater than 0', 'warning');
-      return;
-    }
-    if (issueQty > (selectedPartForIssue.stock || 0)) {
-      showToast(
-        `Insufficient stock! Only ${selectedPartForIssue.stock} ${selectedPartForIssue.unit} available in crib.`,
-        'error'
-      );
-      return;
-    }
-
-    try {
-      // Deduct stock in database / service
-      await adjustPartStock(selectedPartForIssue.partId, -issueQty);
-
-      const targetMech =
-        activeStaffRoster.find((m) => m.id === issueMechanicId) ||
-        activeStaffRoster[0] || {
-          id: receiverEmpId.trim() || 'EMP-01',
-          name: receivedByPerson.trim() || 'Maintenance Staff',
-          role: 'Staff',
-        };
-
-      const actualReceiver = receivedByPerson.trim() || targetMech.name;
-      const actualEmpId = receiverEmpId.trim() || targetMech.id;
-      const resolvedTargetLine =
-        effectiveIssueLine === '__CUSTOM__'
-          ? issueCustomLocation.trim()
-          : effectiveIssueLine;
-
-      if (!resolvedTargetLine) {
-        showToast('Please select or type the target location in the factory.', 'warning');
-        return;
-      }
-
-      const locationSummary = [effectiveIssueUnit, effectiveIssueZone, resolvedTargetLine]
-        .filter(Boolean)
-        .join(' • ');
-
-      const newRecord: StoreIssueRecord = {
-        id: `SLIP-${Math.floor(1000 + Math.random() * 9000)}`,
-        date: new Date().toISOString(),
-        mechanicId: targetMech.id,
-        mechanicName: targetMech.name,
-        targetUnit: effectiveIssueUnit,
-        targetZone: effectiveIssueZone || undefined,
-        targetLine: resolvedTargetLine,
-        targetMachineId: issueMachineId.trim() || undefined,
-        partId: selectedPartForIssue.partId,
-        partName: selectedPartForIssue.name,
-        sku: selectedPartForIssue.sku,
-        quantity: issueQty,
-        unit: selectedPartForIssue.unit,
-        oldPartReturned: issueOldReturned,
-        remarks: issueRemarks.trim() || undefined,
-        storekeeper: user?.name ? `${user.name} (Store In-Charge)` : 'Store In-Charge',
-        receivedByPerson: actualReceiver,
-        receiverEmpId: actualEmpId,
-        receiverPhone: receiverPhone.trim() || undefined,
-        notificationSent: true,
-      };
-
-      const updatedList = [newRecord, ...issueRecords];
-      saveIssueRecords(updatedList);
-
-      // POINT 7: Dispatch acknowledgment notification to responsible mechanic
-      sendAppNotification({
-        type: 'SPARE_ISSUE_RECEIPT',
-        title: `Spare Parts Issued — ${selectedPartForIssue.name}`,
-        message: `${issueQty} ${selectedPartForIssue.unit} handed over to ${actualReceiver} (${actualEmpId}) for ${locationSummary}${issueMachineId ? ` • Machine ${issueMachineId}` : ''}. Please confirm receipt.`,
-        targetRole: 'MECHANIC',
-        targetUserId: targetMech.name,
-        targetUnit: effectiveIssueUnit,
-        senderName: user?.name || 'Store In-Charge',
-        meta: {
-          slipId: newRecord.id,
-          partId: selectedPartForIssue.partId,
-          partName: selectedPartForIssue.name,
-          quantity: issueQty,
-          unit: selectedPartForIssue.unit,
-          targetUnit: effectiveIssueUnit,
-          targetZone: effectiveIssueZone,
-          targetLine: resolvedTargetLine,
-          receivedByPerson: actualReceiver,
-          receiverEmpId: actualEmpId,
-          mechanicName: targetMech.name,
-          mechanicId: targetMech.id,
-        },
-      });
-
-      showToast(
-        `Issued ${issueQty} ${selectedPartForIssue.unit} to ${locationSummary} (${actualReceiver}). Slip #${newRecord.id}`,
-        'success'
-      );
-
-      setIsIssueModalOpen(false);
-      setIssueQty(1);
-      setIssueRemarks('');
-      setIssueMachineId('');
-      setIssueCustomLocation('');
-      onRefresh();
-    } catch {
-      showToast('Failed to issue part to mechanic', 'error');
-    }
-  };
-
   // ─── 4. CREATE NEW INDENT MODAL STATE ───────────────────────────
   const [isNewIndentModalOpen, setIsNewIndentModalOpen] = useState(false);
 
   useEffect(() => {
-    if (!isIssueModalOpen && !isRestockModalOpen && !isNewIndentModalOpen) return;
+    if (!isRestockModalOpen && !isNewIndentModalOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsIssueModalOpen(false);
         setIsRestockModalOpen(false);
         setIsNewIndentModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isIssueModalOpen, isRestockModalOpen, isNewIndentModalOpen]);
+  }, [isRestockModalOpen, isNewIndentModalOpen]);
   const [indentMonth, setIndentMonth] = useState(
     new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })
   );
@@ -870,11 +608,11 @@ export function StoreDashboard({
           </button>
           <button
             type="button"
-            onClick={() => setIsIssueModalOpen(true)}
+            onClick={() => router.push('/dashboard/store-issue')}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Issue Part</span>
+            <span>Issue Spare (Locations)</span>
           </button>
         </div>
       </div>
@@ -941,11 +679,11 @@ export function StoreDashboard({
 
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setIsIssueModalOpen(true)}
+              onClick={() => router.push('/dashboard/store-issue')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-2xs transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Issue Part</span>
+              <span>Issue Spare (Locations)</span>
             </button>
 
             <button
@@ -1334,327 +1072,6 @@ export function StoreDashboard({
           </table>
         </div>
       </div>
-
-      {/* ─── MODAL A: ISSUE PART TO MECHANIC ──────────────────────── */}
-      {isIssueModalOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsIssueModalOpen(false);
-          }}
-        >
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between px-5 sm:px-6 pt-5 pb-3 border-b border-slate-100 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
-                  <Wrench className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Issue Spare Part to Mechanic
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Hand over replacement part and log Chit / Gate Pass
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Close issue modal"
-                onClick={() => setIsIssueModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmIssue} className="flex flex-col flex-1 min-h-0 text-xs">
-              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-3.5">
-              {/* Mechanic Selection */}
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                  Responsible Mechanic (Charged To)
-                </label>
-                <select
-                  value={issueMechanicId}
-                  onChange={(e) => setIssueMechanicId(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                >
-                  {activeStaffRoster.length > 0 ? (
-                    activeStaffRoster.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.role}) • {m.shift}
-                      </option>
-                    ))
-                  ) : (
-                    <option value="STAFF-GEN">General Maintenance Personnel</option>
-                  )}
-                </select>
-              </div>
-
-              {/* Physical Recipient Proof & Verification (POINT 7) */}
-              <div className="p-3 bg-indigo-50/60 rounded-xl border border-indigo-200/80 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-indigo-950 uppercase tracking-wider flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Physical Recipient (Proof of Handover)</span>
-                  </label>
-                  <span className="text-[10px] text-indigo-600 font-semibold font-mono">Proof of Custody</span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                      Person Receiving Spares *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={receivedByPerson}
-                      onChange={(e) => setReceivedByPerson(e.target.value)}
-                      placeholder="Enter recipient name"
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                      Employee ID / Token No *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={receiverEmpId}
-                      onChange={(e) => setReceiverEmpId(e.target.value)}
-                      placeholder="Enter employee ID"
-                      className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
-                    Contact Phone / Line Extension (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={receiverPhone}
-                    onChange={(e) => setReceiverPhone(e.target.value)}
-                    placeholder="e.g. Ext 402 or +91 98401 23456"
-                    className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500"
-                  />
-                </div>
-
-                <p className="text-[10px] text-indigo-700/90 leading-tight">
-                  ⚡ An instant notification &amp; acknowledgment request will be dispatched to <strong>{activeStaffRoster.find((m) => m.id === issueMechanicId)?.name || 'the mechanic'}</strong> for verification upon issuing.
-                </p>
-              </div>
-
-              {/* Spare Part Selection */}
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                  Spare Part Required
-                </label>
-                <select
-                  value={issuePartId}
-                  onChange={(e) => setIssuePartId(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-                >
-                  {parts.map((p) => (
-                    <option key={p.partId} value={p.partId}>
-                      {p.name} (Stock: {p.stock} {p.unit}) - {p.shelfLocation || 'Tool Crib'}
-                    </option>
-                  ))}
-                </select>
-                {selectedPartForIssue && (
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 mt-1 px-1">
-                    <span>SKU: <strong className="font-mono text-slate-700">{selectedPartForIssue.sku}</strong></span>
-                    <span>Available Crib Stock: <strong className="font-mono text-emerald-700">{selectedPartForIssue.stock} {selectedPartForIssue.unit}</strong></span>
-                  </div>
-                )}
-              </div>
-
-              {/* Quantity & Factory Unit / Zone / Location Selection */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                    Quantity to Issue
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={selectedPartForIssue ? selectedPartForIssue.stock : 999}
-                    value={issueQty}
-                    onChange={(e) => setIssueQty(Math.max(1, parseInt(e.target.value) || 1))}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-bold focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                    Factory / Unit *
-                  </label>
-                  <select
-                    value={effectiveIssueUnit}
-                    onChange={(e) => {
-                      setIssueUnit(e.target.value);
-                      setIssueZone('');
-                      setIssueLine('');
-                    }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 cursor-pointer focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                  >
-                    {locationCatalog.map((u) => (
-                      <option key={u.code} value={u.code}>
-                        {u.code}
-                        {u.campus ? ` (${u.campus})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-                <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Factory Zone &amp; Issuance Location</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 uppercase mb-1">
-                      Zone / Section
-                    </label>
-                    <select
-                      value={effectiveIssueZone}
-                      onChange={(e) => {
-                        setIssueZone(e.target.value);
-                        setIssueLine('');
-                      }}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 cursor-pointer focus:ring-2 focus:ring-emerald-500"
-                    >
-                      {availableZones.length > 0 ? (
-                        availableZones.map((z) => (
-                          <option key={z.id} value={z.name}>
-                            {z.name}
-                          </option>
-                        ))
-                      ) : (
-                        <option value="General Floor">General Floor</option>
-                      )}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 uppercase mb-1">
-                      Line / Location *
-                    </label>
-                    <select
-                      value={effectiveIssueLine}
-                      onChange={(e) => setIssueLine(e.target.value)}
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 cursor-pointer focus:ring-2 focus:ring-emerald-500"
-                    >
-                      {availableLines.map((line) => (
-                        <option key={line} value={line}>
-                          {line}
-                        </option>
-                      ))}
-                      <option value="__CUSTOM__">+ Type Custom Location</option>
-                    </select>
-                  </div>
-                </div>
-
-                {effectiveIssueLine === '__CUSTOM__' && (
-                  <div>
-                    <label className="block text-[10px] font-semibold text-slate-600 uppercase mb-1">
-                      Custom Location Spot *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={issueCustomLocation}
-                      onChange={(e) => setIssueCustomLocation(e.target.value)}
-                      placeholder="Type line, room, bay, or floor spot"
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Machine ID (Optional, filtered to selected Unit/Zone) */}
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                  Machine / Asset ID (Optional)
-                </label>
-                <input
-                  type="text"
-                  list="store-issue-machine-options"
-                  value={issueMachineId}
-                  onChange={(e) => setIssueMachineId(e.target.value)}
-                  placeholder="Select or type Asset ID"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                />
-                <datalist id="store-issue-machine-options">
-                  {filteredMachinesForLocation.slice(0, 120).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name || m.typeName || m.type} ({m.currentLine || m.area || m.unit})
-                    </option>
-                  ))}
-                </datalist>
-              </div>
-
-              {/* 1:1 Scrap Return Checkbox */}
-              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-start gap-2.5">
-                <input
-                  type="checkbox"
-                  id="scrapReturnedCheck"
-                  checked={issueOldReturned}
-                  onChange={(e) => setIssueOldReturned(e.target.checked)}
-                  className="mt-0.5 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                />
-                <label htmlFor="scrapReturnedCheck" className="text-xs text-amber-950 font-medium cursor-pointer">
-                  <strong>1:1 Damaged Scrap Received into Crib:</strong> Mechanic returned the broken/worn part for factory scrap accounting.
-                </label>
-              </div>
-
-              {/* Remarks */}
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                  Chit Notes / Reason
-                </label>
-                <input
-                  type="text"
-                  value={issueRemarks}
-                  onChange={(e) => setIssueRemarks(e.target.value)}
-                  placeholder="e.g. Needle breakdown replacement on Line 01"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              </div>
-
-              {/* Modal Actions (always pinned at bottom) */}
-              <div className="flex items-center justify-end gap-2 px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIsIssueModalOpen(false)}
-                  className="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Issue &amp; Deduct Stock</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* ─── MODAL: RESTOCK CRIB SPARES WITH AUTO-FILL & NOTIFICATION (POINT 8) ─ */}
       {isRestockModalOpen && (
