@@ -8,6 +8,8 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.Window;
+import android.webkit.CookieManager;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
@@ -76,9 +78,34 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SafePushNotificationsPlugin.class);
         registerPlugin(MechanicCallPlugin.class);
         super.onCreate(savedInstanceState);
+        enablePersistentWebStorage();
         applySafeSystemBarInsets();
         registerBackNavigationHandler();
         handleOpenUrlIntent(getIntent());
+    }
+
+    @Override
+    public void onPause() {
+        CookieManager.getInstance().flush();
+        super.onPause();
+    }
+
+    @Override
+    public void onStop() {
+        CookieManager.getInstance().flush();
+        super.onStop();
+    }
+
+    private void enablePersistentWebStorage() {
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            WebView webView = this.bridge.getWebView();
+            cookieManager.setAcceptThirdPartyCookies(webView, true);
+            WebSettings settings = webView.getSettings();
+            settings.setDomStorageEnabled(true);
+            settings.setDatabaseEnabled(true);
+        }
     }
 
     @Override

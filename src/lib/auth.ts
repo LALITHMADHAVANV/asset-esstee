@@ -8,10 +8,21 @@ function sessionSecret(): string {
   const secret = process.env.JWT_SECRET || process.env.SESSION_SECRET || 'esstee_maintanence_production_jwt_secret_key_2026_super_secure';
   return secret;
 }
-const TOKEN_EXPIRY = '30d';
+const TOKEN_EXPIRY = '3650d';
 
 export const SESSION_COOKIE_NAME = 'cmms_session_token';
 export const ACTIVE_COMPANY_COOKIE = 'cmms_active_company';
+export const SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 400; // 400 days (browser max), renewed on activity
+
+export function getSessionCookieOptions(isHttpOnly: boolean) {
+  return {
+    httpOnly: isHttpOnly,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax' as const,
+    path: '/',
+    maxAge: SESSION_COOKIE_MAX_AGE,
+  };
+}
 
 export interface SessionPayload {
   uid: string;
@@ -90,10 +101,27 @@ export function extractSessionToken(req: Request): string | null {
   return null;
 }
 
+interface SanitizableUserDoc {
+  _id?: unknown;
+  uid?: string;
+  name?: string;
+  email?: string;
+  role?: string;
+  title?: string;
+  phone?: string;
+  department?: string;
+  employeeId?: string;
+  unit?: string;
+  zone?: string;
+  zones?: string[];
+  assignedCategories?: string[];
+  status?: 'ACTIVE' | 'INACTIVE';
+}
+
 /**
  * Sanitize a user object from MongoDB so password or hashes are NEVER returned to client
  */
-export function sanitizeUserProfile(dbUser: any, companySlug: string, companyName: string): UserProfile {
+export function sanitizeUserProfile(dbUser: SanitizableUserDoc, companySlug: string, companyName: string): UserProfile {
   const rawRole = (dbUser.role || 'MECHANIC').toString().trim().toUpperCase() as UserRole;
   
   return {

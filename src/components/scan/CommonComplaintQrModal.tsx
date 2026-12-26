@@ -27,7 +27,7 @@ export function CommonComplaintQrModal({ isOpen, onClose }: CommonComplaintQrMod
     const origin =
       typeof window !== 'undefined' && window.location?.origin
         ? window.location.origin
-        : 'https://maintanence-zeta.vercel.app';
+        : 'https://asset-esstee.vercel.app';
     return commonComplaintUrl(origin, companySlug);
   }, [companySlug]);
 

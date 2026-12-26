@@ -12,7 +12,6 @@ import {
   AppNotification,
 } from '@/types/cmms';
 import plantAssetsSeed from '@/data/plantAssetsSeed.json';
-import factorySparesSeed from '@/data/factorySparesSeed.json';
 import { hasAssetId } from '@/lib/assetIdentity';
 
 // Local storage keys for offline/immediate UI responsiveness

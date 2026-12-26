@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getMongoClient, getCompanyDatabase, normalizeCompanySlug, TenantNotFoundError, TenantInactiveError } from '@/lib/mongodb';
 import { getAllCompanies } from '@/lib/registry';
 import { findLoginAccount } from '@/lib/loginAccount';
-import { verifyPassword, hashPassword, createSessionToken, sanitizeUserProfile, SESSION_COOKIE_NAME, ACTIVE_COMPANY_COOKIE } from '@/lib/auth';
+import { verifyPassword, hashPassword, createSessionToken, sanitizeUserProfile, SESSION_COOKIE_NAME, ACTIVE_COMPANY_COOKIE, getSessionCookieOptions } from '@/lib/auth';
 import { UserRole } from '@/types/cmms';
 
 export const dynamic = 'force-dynamic';
@@ -107,6 +107,7 @@ export async function POST(req: Request) {
     // 6. Set secure cookies
     const res = NextResponse.json({
       success: true,
+      token,
       user: profile,
       company: {
         slug: company.slug,
@@ -114,35 +115,14 @@ export async function POST(req: Request) {
       },
     });
 
-    const isProd = process.env.NODE_ENV === 'production';
-    const cookieAge = 60 * 60 * 24 * 30; // 30 days
-
-    // Secure HttpOnly session cookie
-    res.cookies.set(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: cookieAge,
-    });
+    // Secure HttpOnly persistent session cookie (renewed on every app open until Sign Out)
+    res.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions(true));
 
     // Client-accessible active company cookie
-    res.cookies.set(ACTIVE_COMPANY_COOKIE, company.slug, {
-      httpOnly: false,
-      secure: isProd,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: cookieAge,
-    });
+    res.cookies.set(ACTIVE_COMPANY_COOKIE, company.slug, getSessionCookieOptions(false));
 
     // Legacy compatibility cookie
-    res.cookies.set('cmms_tenant', company.slug, {
-      httpOnly: false,
-      secure: isProd,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: cookieAge,
-    });
+    res.cookies.set('cmms_tenant', company.slug, getSessionCookieOptions(false));
 
     return res;
   } catch (err: unknown) {

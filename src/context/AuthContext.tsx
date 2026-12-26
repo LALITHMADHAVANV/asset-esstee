@@ -72,6 +72,7 @@ function resolveUserTitle(role: UserRole, companyName: string = 'Company'): stri
 }
 
 const AUTH_STORAGE_KEY = 'cmms_current_user';
+const AUTH_TOKEN_BACKUP_KEY = 'cmms_session_token_backup';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -79,15 +80,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const authRevision = useRef(0);
 
-  // Only the server can restore an authenticated session.
+  // Restore authenticated session and renew rolling cookies until explicit Sign Out.
   useEffect(() => {
     let isMounted = true;
 
     const revision = authRevision.current;
     const isCurrent = () => isMounted && revision === authRevision.current;
-    async function initAuth() {
+
+    const readCachedUser = (): UserProfile | null => {
       try {
-        const response = await fetch('/api/auth/me', { credentials: 'include', cache: 'no-store' });
+        const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as UserProfile;
+        return parsed?.companySlug ? parsed : null;
+      } catch {
+        return null;
+      }
+    };
+
+    async function initAuth() {
+      let backupToken = '';
+      try {
+        backupToken = localStorage.getItem(AUTH_TOKEN_BACKUP_KEY) || '';
+      } catch { /* Storage may be disabled. */ }
+
+      try {
+        const headers: Record<string, string> = {};
+        if (backupToken) {
+          headers.Authorization = `Bearer ${backupToken}`;
+        }
+        const response = await fetch('/api/auth/me', {
+          credentials: 'include',
+          cache: 'no-store',
+          headers,
+        });
         const data = response.ok ? await response.json() : null;
         if (!isCurrent()) return;
         if (data?.authenticated && data?.user?.companySlug) {
@@ -96,15 +122,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
             localStorage.setItem('cmms_active_company', data.user.companySlug);
             localStorage.setItem('cmms_active_tenant', data.user.companySlug);
+            if (typeof data.token === 'string' && data.token.trim()) {
+              localStorage.setItem(AUTH_TOKEN_BACKUP_KEY, data.token.trim());
+            }
           } catch { /* Storage may be disabled; the session cookie is authoritative. */ }
-        } else {
+        } else if (response.status === 401 || response.status === 403) {
           setUser(null);
           try {
             localStorage.removeItem(AUTH_STORAGE_KEY);
+            localStorage.removeItem(AUTH_TOKEN_BACKUP_KEY);
           } catch { /* Storage may be disabled. */ }
+        } else {
+          // Transient server error (5xx): keep cached user until verified otherwise
+          const cached = readCachedUser();
+          setUser(cached);
         }
       } catch {
-        if (isCurrent()) setUser(null);
+        // Offline / flaky network: keep signed-in cached user until explicit Sign Out or 401
+        if (isCurrent()) {
+          setUser(readCachedUser());
+        }
       } finally {
         if (isCurrent()) setIsLoading(false);
       }
@@ -194,6 +231,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
           localStorage.setItem('cmms_active_company', data.user.companySlug || effectiveSlug);
           localStorage.setItem('cmms_active_tenant', data.user.companySlug || effectiveSlug);
+          if (typeof data.token === 'string' && data.token.trim()) {
+            localStorage.setItem(AUTH_TOKEN_BACKUP_KEY, data.token.trim());
+          }
         } catch { /* Continue with the authenticated session cookie. */ }
         window.dispatchEvent(new Event('cmms_tenant_changed'));
       }
@@ -300,6 +340,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     if (typeof window !== 'undefined') {
       localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem(AUTH_TOKEN_BACKUP_KEY);
       localStorage.removeItem('cmms_active_company');
       localStorage.removeItem('cmms_active_tenant');
       window.dispatchEvent(new Event('cmms_tenant_changed'));

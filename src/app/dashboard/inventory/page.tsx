@@ -117,7 +117,7 @@ export default function InventoryPage() {
   // Mechanic Custody details state
   const [selectedMechanic, setSelectedMechanic] = useState<MechanicDuty | null>(null);
   const [isMechCustodyOpen, setIsMechCustodyOpen] = useState(false);
-  const [activeMechanicId, setActiveMechanicId] = useState<string>('ELEC-02');
+  const [activeMechanicId, setActiveMechanicId] = useState<string>('');
   const [showFullPartsTable, setShowFullPartsTable] = useState(true);
 
   // Dynamic staff roster from registered users

@@ -85,6 +85,31 @@ interface StoreDashboardProps {
 // Local storage key for persistent store issue ledger
 const STORAGE_STORE_ISSUES = 'cmms_store_issues';
 
+const DEMO_STORE_SLIPS = new Map<string, string>([
+  ['SLIP-1082', 'MC-OVK-101'],
+  ['SLIP-1081', 'MC-SNLS-102'],
+  ['SLIP-1079', 'MC-BTN-103'],
+]);
+
+function loadInitialStoreIssueRecords(): StoreIssueRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_STORE_ISSUES);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const cleaned = parsed.filter(
+      (item: StoreIssueRecord) => DEMO_STORE_SLIPS.get(item?.id) !== item?.targetMachineId
+    );
+    if (cleaned.length !== parsed.length) {
+      localStorage.setItem(STORAGE_STORE_ISSUES, JSON.stringify(cleaned));
+    }
+    return cleaned;
+  } catch {
+    return [];
+  }
+}
+
 export function StoreDashboard({
   machines = [],
   repairs = [],
@@ -100,77 +125,10 @@ export function StoreDashboard({
   const { showToast } = useToast();
 
   // ─── 1. MECHANIC ISSUE LOG STATE (REPORT 1) ──────────────────────
-  const [issueRecords, setIssueRecords] = useState<StoreIssueRecord[]>([]);
+  const [issueRecords, setIssueRecords] = useState<StoreIssueRecord[]>(loadInitialStoreIssueRecords);
   const [issueSearch, setIssueSearch] = useState('');
   const [selectedMechanicFilter, setSelectedMechanicFilter] = useState('ALL');
   const [scrapReturnFilter, setScrapReturnFilter] = useState<'ALL' | 'RETURNED' | 'PENDING'>('ALL');
-
-  // Load persistent store issue records from localStorage
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const raw = localStorage.getItem(STORAGE_STORE_ISSUES);
-      if (raw) {
-        setIssueRecords(JSON.parse(raw));
-      } else {
-        // Initial empty or sample records if needed
-        const initial: StoreIssueRecord[] = [
-          {
-            id: 'SLIP-1082',
-            date: new Date(Date.now() - 45 * 60000).toISOString(),
-            mechanicId: 'MEC-01',
-            mechanicName: 'Ramesh Kumar',
-            targetLine: 'Line 01',
-            targetMachineId: 'MC-OVK-101',
-            partId: 'PRT-02',
-            partName: 'Rotary Hook Hirose Koban HSH-7.94BTR',
-            sku: 'HK-KOB-794',
-            quantity: 1,
-            unit: 'units',
-            oldPartReturned: true,
-            remarks: 'Replaced sheared gear hook. Old unit received into scrap bin.',
-            storekeeper: user?.name || 'Store In-Charge',
-          },
-          {
-            id: 'SLIP-1081',
-            date: new Date(Date.now() - 140 * 60000).toISOString(),
-            mechanicId: 'MEC-02',
-            mechanicName: 'Murugan S.',
-            targetLine: 'Line 02',
-            targetMachineId: 'MC-SNLS-102',
-            partId: 'PRT-01',
-            partName: 'Organ Needles DBx1 (#14/90) Knit & Woven',
-            sku: 'NDL-DBX1-14',
-            quantity: 20,
-            unit: 'pcs',
-            oldPartReturned: true,
-            remarks: 'Daily line needle packet replacement.',
-            storekeeper: user?.name || 'Store In-Charge',
-          },
-          {
-            id: 'SLIP-1079',
-            date: new Date(Date.now() - 24 * 3600000).toISOString(),
-            mechanicId: 'ELE-02',
-            mechanicName: 'Karthik N.',
-            targetLine: 'Line 03',
-            targetMachineId: 'MC-BTN-103',
-            partId: 'PRT-07',
-            partName: 'Direct-Drive Servo Motor Cogged Belt M-42',
-            sku: 'MOT-SRV-BLT',
-            quantity: 1,
-            unit: 'pcs',
-            oldPartReturned: false,
-            remarks: 'Snaped belt on floor. Scrap pending return to tool crib.',
-            storekeeper: user?.name || 'Store In-Charge',
-          },
-        ];
-        setIssueRecords(initial);
-        localStorage.setItem(STORAGE_STORE_ISSUES, JSON.stringify(initial));
-      }
-    } catch {
-      // Ignore
-    }
-  }, [user]);
 
   const saveIssueRecords = (records: StoreIssueRecord[]) => {
     setIssueRecords(records);
@@ -1282,7 +1240,7 @@ export function StoreDashboard({
                       required
                       value={receivedByPerson}
                       onChange={(e) => setReceivedByPerson(e.target.value)}
-                      placeholder="e.g. Ramesh Kumar or Sanjay (Helper)"
+                      placeholder="Enter recipient name"
                       className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
@@ -1295,7 +1253,7 @@ export function StoreDashboard({
                       required
                       value={receiverEmpId}
                       onChange={(e) => setReceiverEmpId(e.target.value)}
-                      placeholder="e.g. MEC-01 or EMP-9921"
+                      placeholder="Enter employee ID"
                       className="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>

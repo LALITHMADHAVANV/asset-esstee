@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   User,
@@ -22,12 +22,25 @@ interface PreLoginFormProps {
 }
 
 export function PreLoginForm({ companySlug, companyName, description }: PreLoginFormProps = {}) {
-  const { loginWithEmail } = useAuth();
+  const { user, isLoading, loginWithEmail } = useAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isLoading || !user?.companySlug) return;
+    const next = new URLSearchParams(window.location.search).get('next');
+    const slug = user.companySlug;
+    const prefix = `/${encodeURIComponent(slug)}/`;
+    const safeNext =
+      Boolean(next) &&
+      next!.startsWith(prefix) &&
+      !next!.includes('\\') &&
+      !/[\r\n]/.test(next!);
+    window.location.replace(safeNext && next ? next : `${prefix}dashboard`);
+  }, [isLoading, user]);
 
   async function signIn(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

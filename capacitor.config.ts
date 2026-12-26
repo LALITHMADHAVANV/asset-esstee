@@ -1,6 +1,6 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
-const DEFAULT_SERVER_URL = 'https://asset-esstee.vercel.app/login';
+const DEFAULT_SERVER_URL = 'https://asset-esstee.vercel.app';
 const serverUrl = process.env.CAPACITOR_SERVER_URL?.trim() || DEFAULT_SERVER_URL;
 
 let serverHost = 'asset-esstee.vercel.app';
