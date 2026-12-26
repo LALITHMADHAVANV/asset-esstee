@@ -6,14 +6,11 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeft,
-  Building2,
   CheckCircle2,
   Filter,
   Flame,
-  Layers,
   MapPin,
   QrCode,
-  Search,
   Send,
   ShieldCheck,
   UserCheck,
@@ -23,18 +20,12 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { canonicalCompanySlug } from '@/lib/companyIdentity';
 import {
+  getCategoryMeta,
+  MainAssetCategory,
   MANAGED_ASSET_CATEGORIES,
   normalizeMainAssetCategory,
-  resolveMachineDepartment,
 } from '@/lib/constants/departments';
-import { formatAssetLocation } from '@/lib/formatters';
-import { textValue } from '@/lib/textValue';
-import { Machine, RepairUrgency } from '@/types/cmms';
-
-interface DepartmentOption {
-  name: string;
-  description?: string;
-}
+import { RepairUrgency } from '@/types/cmms';
 
 interface ManagerSummary {
   uid: string;
@@ -43,46 +34,51 @@ interface ManagerSummary {
   title: string;
   department: string;
   unit: string;
+  assignedCategories: string[];
 }
 
-function getMachineLocations(machine: Machine): string[] {
-  const candidates = [
-    machine.unit,
-    machine.area,
-    machine.zone,
-    machine.currentLine,
-  ]
-    .map((val) => textValue(val).trim())
-    .filter(Boolean);
-  return Array.from(new Set(candidates));
-}
-
-function findMatchingManager(
+function findCategoryManager(
   managers: ManagerSummary[],
-  department: string,
-  preferredUnit?: string
+  category: MainAssetCategory
 ): ManagerSummary | null {
-  const target = department.trim().toLowerCase();
-  if (!target) return null;
+  const catMeta = getCategoryMeta(category);
+  const deptLower = catMeta.department.trim().toLowerCase();
 
-  const deptMatches = managers.filter(
-    (m) => m.department.trim().toLowerCase() === target
+  // 1. Explicit category-scoped admin / manager
+  const explicit = managers.find(
+    (m) =>
+      !m.assignedCategories.includes('ALL') &&
+      m.assignedCategories.includes(category)
   );
-  const pool =
-    deptMatches.length > 0
-      ? deptMatches
-      : managers.filter((m) => {
-          const d = m.department.trim().toLowerCase();
-          return d.includes(target) || target.includes(d);
-        });
+  if (explicit) return explicit;
 
-  if (pool.length === 0) return null;
-  if (preferredUnit) {
-    const unitLower = preferredUnit.trim().toLowerCase();
-    const sameUnit = pool.find((m) => m.unit.trim().toLowerCase() === unitLower);
-    if (sameUnit) return sameUnit;
+  // 2. Department match
+  const deptMatch = managers.find(
+    (m) => m.department.trim().toLowerCase() === deptLower
+  );
+  if (deptMatch) return deptMatch;
+
+  // 3. Trade-aligned fallback
+  if (category === 'APPLIANCES') {
+    const edp = managers.find((m) => m.role.includes('EDP'));
+    if (edp) return edp;
   }
-  return pool[0];
+  if (category === 'UTILITY') {
+    const elec = managers.find((m) => m.role.includes('ELECTRICIAN'));
+    if (elec) return elec;
+  }
+  if (category === 'MACHINE') {
+    const mech = managers.find(
+      (m) => m.role === 'SENIOR_MECHANIC' || m.role === 'HEAD_MECHANIC_MANAGER'
+    );
+    if (mech) return mech;
+  }
+
+  return (
+    managers.find((m) =>
+      ['HEAD_MECHANIC_MANAGER', 'ASSET_MANAGER', 'ADMIN'].includes(m.role)
+    ) || null
+  );
 }
 
 function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: string }) {
@@ -103,9 +99,10 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
   }, [forcedCompanySlug, pathname]);
 
   const queryCompany = searchParams.get('company') || '';
-  const initialCategoryParam = (searchParams.get('category') || 'ALL').toUpperCase();
-  const initialDeptParam = searchParams.get('department') || '';
-  const initialAssetParam = searchParams.get('asset') || '';
+  const rawCategoryParam = (searchParams.get('category') || '').toUpperCase();
+  const initialCategory: MainAssetCategory = rawCategoryParam
+    ? normalizeMainAssetCategory(rawCategoryParam)
+    : 'MACHINE';
 
   const resolvedCompanySlug = useMemo(() => {
     if (companyFromPath) return companyFromPath;
@@ -118,17 +115,10 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [companyLabel, setCompanyLabel] = useState('');
-  const [machines, setMachines] = useState<Machine[]>([]);
-  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [managers, setManagers] = useState<ManagerSummary[]>([]);
 
-  const [selectedCategory, setSelectedCategory] = useState<string>(initialCategoryParam || 'ALL');
-  const [selectedLocation, setSelectedLocation] = useState<string>('ALL');
-  const [assetSearch, setAssetSearch] = useState<string>('');
-  const [selectedMachineId, setSelectedMachineId] = useState<string>(initialAssetParam || '');
-  const [customAssetId, setCustomAssetId] = useState<string>('');
-
-  const [selectedDepartment, setSelectedDepartment] = useState<string>(initialDeptParam);
+  const [selectedCategory, setSelectedCategory] = useState<MainAssetCategory>(initialCategory);
+  const [locationText, setLocationText] = useState<string>('');
   const [faultCategory, setFaultCategory] = useState<string>('');
   const [urgency, setUrgency] = useState<RepairUrgency>('CRITICAL');
   const [notes, setNotes] = useState<string>('');
@@ -137,9 +127,10 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<{
     ticketId: string;
+    categoryLabel: string;
+    locationLabel: string;
     department: string;
     managerName: string | null;
-    assetLabel: string;
   } | null>(null);
 
   useEffect(() => {
@@ -156,13 +147,11 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
         }
         setLoadError(null);
         setCompanyLabel(data.company || resolvedCompanySlug);
-        setMachines(Array.isArray(data.machines) ? data.machines : []);
-        setDepartments(Array.isArray(data.departments) ? data.departments : []);
         setManagers(Array.isArray(data.managers) ? data.managers : []);
       })
       .catch(() => {
         if (!cancelled) {
-          setLoadError('Network error while loading assets and departments.');
+          setLoadError('Network error while loading categories.');
         }
       })
       .finally(() => {
@@ -182,109 +171,28 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
     setReloadNonce((n) => n + 1);
   };
 
-  // Pre-fill reporter name when signed in
   const effectiveReporter = reportedBy || user?.name || '';
+  const selectedCategoryMeta = useMemo(
+    () => getCategoryMeta(selectedCategory),
+    [selectedCategory]
+  );
 
-  // Category-filtered machines
-  const categoryFilteredMachines = useMemo(() => {
-    if (selectedCategory === 'ALL') return machines;
-    return machines.filter(
-      (m) => normalizeMainAssetCategory(m.category, m.type, m.id) === selectedCategory
-    );
-  }, [machines, selectedCategory]);
-
-  // Dynamic location options derived from category-filtered machines
-  const locationOptions = useMemo(() => {
-    const locSet = new Set<string>();
-    categoryFilteredMachines.forEach((m) => {
-      getMachineLocations(m).forEach((loc) => locSet.add(loc));
-    });
-    return Array.from(locSet).sort((a, b) => a.localeCompare(b));
-  }, [categoryFilteredMachines]);
-
-  // Final filtered machines (category + location + search)
-  const filteredMachines = useMemo(() => {
-    const q = assetSearch.trim().toLowerCase();
-    return categoryFilteredMachines.filter((m) => {
-      if (selectedLocation !== 'ALL') {
-        const locs = getMachineLocations(m);
-        if (!locs.some((l) => l.toLowerCase() === selectedLocation.toLowerCase())) {
-          return false;
-        }
-      }
-      if (!q) return true;
-      const hay = [
-        m.id,
-        m.name,
-        m.typeName,
-        m.type,
-        m.brand,
-        m.model,
-        m.unit,
-        m.area,
-        m.zone,
-        m.currentLine,
-        m.stationNo,
-        m.department,
-      ]
-        .map((v) => textValue(v).toLowerCase())
-        .join(' ');
-      return hay.includes(q);
-    });
-  }, [categoryFilteredMachines, selectedLocation, assetSearch]);
-
-  const selectedMachine = useMemo(() => {
-    if (!selectedMachineId || selectedMachineId === 'GENERAL') return null;
-    return machines.find((m) => m.id === selectedMachineId) || null;
-  }, [machines, selectedMachineId]);
-
-  const effectiveSelectedLocation =
-    selectedLocation !== 'ALL'
-      ? selectedLocation
-      : selectedMachine
-        ? formatAssetLocation(selectedMachine)
-        : '';
-
-  const matchedManager = useMemo(() => {
-    if (!selectedDepartment) return null;
-    return findMatchingManager(
-      managers,
-      selectedDepartment,
-      selectedMachine?.unit || (selectedLocation !== 'ALL' ? selectedLocation : undefined)
-    );
-  }, [managers, selectedDepartment, selectedMachine?.unit, selectedLocation]);
-
-  const handleSelectMachine = (machine: Machine) => {
-    setSelectedMachineId(machine.id);
-    // Auto-hint department if user hasn't picked one yet and the asset's department is in the department list
-    if (!selectedDepartment) {
-      const inferredDept = textValue(resolveMachineDepartment(machine)).trim();
-      const matchedDept = departments.find(
-        (d) => d.name.trim().toLowerCase() === inferredDept.toLowerCase()
-      );
-      if (matchedDept) {
-        setSelectedDepartment(matchedDept.name);
-      }
-    }
-  };
-
-  const handleCategoryChange = (cat: string) => {
-    setSelectedCategory(cat);
-    setSelectedLocation('ALL');
-  };
+  const matchedManager = useMemo(
+    () => findCategoryManager(managers, selectedCategory),
+    [managers, selectedCategory]
+  );
 
   const handleResetForNew = () => {
     setSubmittedResult(null);
     setFaultCategory('');
+    setLocationText('');
     setNotes('');
-    setCustomAssetId('');
-    setSelectedMachineId('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDepartment.trim()) {
-      showToast('Please select the department for this complaint.', 'error');
+    if (!locationText.trim()) {
+      showToast('Please enter the location.', 'error');
       return;
     }
     if (!faultCategory.trim()) {
@@ -300,15 +208,8 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            machineId: selectedMachine?.id || '',
-            customAssetId:
-              !selectedMachine && customAssetId.trim() ? customAssetId.trim() : undefined,
-            category:
-              selectedCategory !== 'ALL'
-                ? selectedCategory
-                : selectedMachine?.category || undefined,
-            location: effectiveSelectedLocation || undefined,
-            department: selectedDepartment.trim(),
+            category: selectedCategory,
+            location: locationText.trim(),
             faultCategory: faultCategory.trim(),
             notes: notes.trim(),
             urgency,
@@ -322,18 +223,15 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
         return;
       }
 
-      const assetLabel = selectedMachine
-        ? `${selectedMachine.id} (${selectedMachine.name || selectedMachine.typeName || selectedMachine.type})`
-        : customAssetId.trim() || 'General / Location Complaint';
-
       setSubmittedResult({
         ticketId: data.ticketId,
-        department: data.department,
+        categoryLabel: data.category || selectedCategoryMeta.label,
+        locationLabel: data.location || locationText.trim(),
+        department: data.department || selectedCategoryMeta.department,
         managerName: data.managerName || null,
-        assetLabel,
       });
       showToast(
-        `Complaint ${data.ticketId} routed to ${data.department}${data.managerName ? ` (${data.managerName})` : ''}.`,
+        `Complaint ${data.ticketId} sent to ${data.category || selectedCategoryMeta.label}${data.managerName ? ` (${data.managerName})` : ''}.`,
         'success'
       );
     } catch {
@@ -352,7 +250,7 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
           </div>
           <p className="text-sm font-bold text-slate-900">Loading Complaint Desk...</p>
           <p className="text-xs text-slate-500 mt-1">
-            Fetching plant assets, locations, and departments
+            Preparing categories &amp; routing contacts
           </p>
         </div>
       </div>
@@ -398,17 +296,17 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
 
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2.5 text-xs">
             <div className="flex justify-between gap-2">
-              <span className="text-slate-500 font-semibold">Asset</span>
-              <span className="font-bold text-slate-900 text-right">{submittedResult.assetLabel}</span>
+              <span className="text-slate-500 font-semibold">Category</span>
+              <span className="font-bold text-slate-900 text-right">{submittedResult.categoryLabel}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-500 font-semibold">Target Department</span>
-              <span className="font-bold text-indigo-700 text-right">{submittedResult.department}</span>
+              <span className="text-slate-500 font-semibold">Location</span>
+              <span className="font-bold text-slate-900 text-right">{submittedResult.locationLabel}</span>
             </div>
             <div className="flex justify-between gap-2">
-              <span className="text-slate-500 font-semibold">Routed To Manager</span>
+              <span className="text-slate-500 font-semibold">Sent To Manager</span>
               <span className="font-bold text-emerald-700 text-right">
-                {submittedResult.managerName || `${submittedResult.department} Manager`}
+                {submittedResult.managerName || `${submittedResult.categoryLabel} Manager`}
               </span>
             </div>
           </div>
@@ -438,7 +336,7 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
 
   return (
     <div className="min-h-screen bg-slate-50 py-5 px-3 sm:px-6">
-      <div className="max-w-3xl mx-auto space-y-4">
+      <div className="max-w-2xl mx-auto space-y-4">
         {/* Top bar */}
         <div className="flex items-center justify-between gap-3">
           {isAuthenticated ? (
@@ -478,239 +376,83 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
               </div>
               <div>
                 <h1 className="text-lg sm:text-xl font-black tracking-tight">
-                  Raise Asset / Facility Complaint
+                  Raise Complaint
                 </h1>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  Filter by category &amp; location, choose the asset and department — the ticket routes directly to that Department&apos;s Manager.
+                  Select category, type location and complaint — the message is sent automatically to that category&apos;s Manager.
                 </p>
               </div>
             </div>
           </div>
 
           <div className="p-5 sm:p-7 space-y-6">
-            {/* Step 1: Asset Category & Location Filters */}
+            {/* Step 1: Select Category */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                  <Filter className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>1. Filter &amp; Select Asset</span>
-                </h2>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  {filteredMachines.length} matching asset{filteredMachines.length === 1 ? '' : 's'}
-                </span>
-              </div>
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <Filter className="w-3.5 h-3.5 text-indigo-600" />
+                <span>1. Category *</span>
+              </h2>
 
-              {/* Category pills */}
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleCategoryChange('ALL')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                    selectedCategory === 'ALL'
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  All Categories
-                </button>
-                {MANAGED_ASSET_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => handleCategoryChange(cat.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                      selectedCategory === cat.id
-                        ? 'bg-indigo-600 text-white border-indigo-600'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Location Filter + Search */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
-                    <MapPin className="w-3 h-3 text-indigo-600" />
-                    <span>Location (Unit / Area / Line)</span>
-                  </label>
-                  <select
-                    value={selectedLocation}
-                    onChange={(e) => setSelectedLocation(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="ALL">All Locations ({locationOptions.length})</option>
-                    {locationOptions.map((loc) => (
-                      <option key={loc} value={loc}>
-                        {loc}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
-                    <Search className="w-3 h-3 text-indigo-600" />
-                    <span>Search Asset ID / Name / Model</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={assetSearch}
-                    onChange={(e) => setAssetSearch(e.target.value)}
-                    placeholder="Type ID, model, zone..."
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-              </div>
-
-              {/* Asset Picker Dropdown + Quick Select List */}
-              <div className="space-y-2">
-                <label className="block text-[11px] font-bold text-slate-600 flex items-center gap-1">
-                  <Layers className="w-3 h-3 text-indigo-600" />
-                  <span>Select Asset</span>
-                </label>
-                <select
-                  value={selectedMachineId}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (!val || val === 'GENERAL') {
-                      setSelectedMachineId(val);
-                      return;
-                    }
-                    const found = machines.find((m) => m.id === val);
-                    if (found) handleSelectMachine(found);
-                    else setSelectedMachineId(val);
-                  }}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">-- Choose an asset from list --</option>
-                  <option value="GENERAL">Other / Unlisted Asset (Enter Reference Below)</option>
-                  {filteredMachines.slice(0, 200).map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.id} — {m.name || m.typeName || m.type} ({formatAssetLocation(m)})
-                    </option>
-                  ))}
-                </select>
-
-                {/* Quick clickable chips for top matches */}
-                {filteredMachines.length > 0 && filteredMachines.length <= 12 && !selectedMachine && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    {filteredMachines.slice(0, 6).map((m) => (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() => handleSelectMachine(m)}
-                        className="text-left p-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-indigo-50 hover:border-indigo-300 transition cursor-pointer"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-black text-slate-900">{m.id}</span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">
-                            {m.unit || 'UNIT - 1'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-semibold text-slate-700 truncate mt-0.5">
-                          {m.name || m.typeName || m.type}
-                        </p>
-                        <p className="text-[10px] text-slate-500 truncate">
-                          {formatAssetLocation(m)}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {selectedMachine && (
-                  <div className="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-black text-indigo-950">{selectedMachine.id}</span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-indigo-700 border border-indigo-200">
-                          {normalizeMainAssetCategory(
-                            selectedMachine.category,
-                            selectedMachine.type,
-                            selectedMachine.id
-                          )}
-                        </span>
-                      </div>
-                      <p className="text-xs font-semibold text-slate-800 truncate">
-                        {selectedMachine.name || selectedMachine.typeName || selectedMachine.type}
-                      </p>
-                      <p className="text-[11px] text-slate-600 truncate">
-                        Location: {formatAssetLocation(selectedMachine)}
-                      </p>
-                    </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {MANAGED_ASSET_CATEGORIES.map((cat) => {
+                  const isActive = selectedCategory === cat.id;
+                  return (
                     <button
+                      key={cat.id}
                       type="button"
-                      onClick={() => setSelectedMachineId('')}
-                      className="px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer shrink-0"
+                      onClick={() => setSelectedCategory(cat.id)}
+                      className={`text-left px-3.5 py-2.5 rounded-xl border transition cursor-pointer ${
+                        isActive
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                      }`}
                     >
-                      Change
+                      <div className="text-xs font-extrabold">{cat.label}</div>
+                      <div
+                        className={`text-[10px] mt-0.5 truncate ${
+                          isActive ? 'text-indigo-100' : 'text-slate-500'
+                        }`}
+                      >
+                        {cat.description}
+                      </div>
                     </button>
-                  </div>
-                )}
+                  );
+                })}
+              </div>
 
-                {selectedMachineId === 'GENERAL' && (
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                      Unlisted Asset ID or Location Spot
-                    </label>
-                    <input
-                      type="text"
-                      value={customAssetId}
-                      onChange={(e) => setCustomAssetId(e.target.value)}
-                      placeholder="e.g. Conference Room AC, Generator Bay, Cabin Light..."
-                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                )}
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  <UserCheck className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                    Message Routed By Category ({selectedCategoryMeta.label})
+                  </p>
+                  <p className="text-xs font-extrabold text-emerald-950 truncate">
+                    {matchedManager
+                      ? `Will notify ${matchedManager.name} (${matchedManager.title || matchedManager.role})`
+                      : `Will notify ${selectedCategoryMeta.label} / ${selectedCategoryMeta.department} Manager`}
+                  </p>
+                </div>
               </div>
             </div>
 
             <hr className="border-slate-100" />
 
-            {/* Step 2: Department Selection -> Manager Routing */}
-            <div className="space-y-3">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-                <Building2 className="w-3.5 h-3.5 text-emerald-600" />
-                <span>2. Choose Department (Routes to Department Manager) *</span>
-              </h2>
-
-              <select
+            {/* Step 2: Typable Location */}
+            <div className="space-y-2">
+              <label className="block text-xs font-extrabold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-indigo-600" />
+                <span>2. Location *</span>
+              </label>
+              <input
+                type="text"
                 required
-                value={selectedDepartment}
-                onChange={(e) => setSelectedDepartment(e.target.value)}
-                className="w-full px-3.5 py-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                <option value="">-- Select Department --</option>
-                {departments.map((dept) => (
-                  <option key={dept.name} value={dept.name}>
-                    {dept.name}
-                    {dept.description ? ` — ${dept.description}` : ''}
-                  </option>
-                ))}
-              </select>
-
-              {selectedDepartment && (
-                <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                      <UserCheck className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
-                        Routed To {selectedDepartment} Manager
-                      </p>
-                      <p className="text-xs font-extrabold text-emerald-950 truncate">
-                        {matchedManager
-                          ? `${matchedManager.name} (${matchedManager.title || matchedManager.role})`
-                          : `Active Manager in ${selectedDepartment} Department`}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              )}
+                value={locationText}
+                onChange={(e) => setLocationText(e.target.value)}
+                placeholder="Type location (e.g. Unit 1, Line 03, Office Floor 2...)"
+                className="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
             </div>
 
             <hr className="border-slate-100" />
@@ -803,10 +545,8 @@ function CommonComplaintContent({ forcedCompanySlug }: { forcedCompanySlug?: str
               <Send className="w-4 h-4" />
               <span>
                 {isSubmitting
-                  ? 'Routing Complaint Ticket...'
-                  : selectedDepartment
-                    ? `Raise Complaint & Notify ${selectedDepartment} Manager`
-                    : 'Raise Complaint Ticket'}
+                  ? 'Sending Complaint...'
+                  : `Send Complaint (${selectedCategoryMeta.label})`}
               </span>
             </button>
           </div>

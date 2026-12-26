@@ -16,7 +16,7 @@ export interface BreakdownPushInput {
   companySlug: string;
   companyName: string;
   ticket: RepairTicket;
-  machine: Machine;
+  machine?: Machine | null;
 }
 
 export interface UnitRelocationPushInput {
@@ -211,8 +211,11 @@ export async function notifyBreakdownPush({
 }: BreakdownPushInput): Promise<void> {
   try {
     const nowIso = ticket.reportedAt || new Date().toISOString();
-    const url = `/${companySlug}/scan/${encodeURIComponent(machine.id)}?tab=report`;
-    const unit = ticket.unit || machine.unit || 'UNIT - 1';
+    const machineId = machine?.id || ticket.machineId || 'GENERAL-ASSET';
+    const url = machine?.id
+      ? `/${companySlug}/scan/${encodeURIComponent(machine.id)}?tab=report`
+      : `/${companySlug}/dashboard/messages`;
+    const unit = ticket.unit || machine?.unit || 'UNIT - 1';
 
     await db
       .collection('notifications')
@@ -222,7 +225,7 @@ export async function notifyBreakdownPush({
           $set: {
             id: `NOTIF-BRK-${ticket.id}`,
             type: 'BREAKDOWN',
-            title: `Breakdown ${ticket.urgency}: ${machine.id}`,
+            title: `Breakdown ${ticket.urgency}: ${machineId}`,
             message: `${ticket.faultCategory} on ${ticket.line} • ${ticket.faultDetails}`,
             targetRole: 'MECHANIC',
             targetUnit: unit,
@@ -234,8 +237,9 @@ export async function notifyBreakdownPush({
             meta: {
               type: 'BREAKDOWN',
               ticketId: ticket.id,
-              machineId: machine.id,
-              assignedTo: ticket.attendedBy || null,
+              machineId,
+              department: ticket.targetDepartment || ticket.department || null,
+              assignedTo: ticket.attendedBy || ticket.assignedToManager || null,
               url,
             },
           },
@@ -250,13 +254,17 @@ export async function notifyBreakdownPush({
         .find({ status: { $ne: 'INACTIVE' } })
         .toArray()) as FcmUserDoc[];
 
-      const assigneeTarget = String(ticket.attendedBy || '').trim().toLowerCase();
+      const assigneeTarget = String(
+        ticket.assignedToManager || ticket.attendedBy || ''
+      )
+        .trim()
+        .toLowerCase();
       const expectedTrade = resolveWorkTrade({
-        machine,
-        category: ticket.assetCategory || machine.category,
-        machineType: ticket.machineType || machine.type,
-        machineId: machine.id,
-        department: machine.department,
+        machine: machine || undefined,
+        category: ticket.assetCategory || machine?.category,
+        machineType: ticket.machineType || machine?.type,
+        machineId,
+        department: ticket.targetDepartment || ticket.department || machine?.department,
         faultCategory: ticket.faultCategory,
         faultDetails: ticket.faultDetails,
       });
@@ -287,13 +295,13 @@ export async function notifyBreakdownPush({
       await sendFcmMulticast(
         targetTokens,
         {
-          title: `Breakdown Alert: ${machine.id}`,
+          title: `Breakdown Alert: ${machineId}`,
           body: `${ticket.faultCategory} (${ticket.line})`,
         },
         {
           type: 'BREAKDOWN',
           ticketId: ticket.id,
-          machineId: machine.id,
+          machineId,
           unit,
           url,
         }

@@ -1,13 +1,18 @@
 import crypto from 'node:crypto';
 import { NextResponse, after } from 'next/server';
 import { getDatabase, TenantError } from '@/lib/mongodb';
-import { Machine, MachineStatus, RepairTicket } from '@/types/cmms';
+import { RepairTicket } from '@/types/cmms';
 import { isDepartmentManagerRole, normalizeRole } from '@/lib/constants/roles';
 import { matchesUnit } from '@/lib/constants/units';
-import { normalizeMainAssetCategory } from '@/lib/constants/departments';
+import {
+  getCategoryMeta,
+  MainAssetCategory,
+  MANAGED_ASSET_CATEGORIES,
+  normalizeCategoryScopeList,
+  normalizeMainAssetCategory,
+} from '@/lib/constants/departments';
 import { sendTelegramAlert } from '@/lib/services/telegramService';
 import { notifyBreakdownPush } from '@/lib/services/pushNotificationService';
-import { ensureMechanicCallLoopForTicket } from '@/lib/services/mechanicCallService';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -23,15 +28,14 @@ interface PublicUserDoc {
   status?: unknown;
 }
 
-interface PublicDepartmentDoc {
-  id?: unknown;
-  name?: unknown;
-  description?: unknown;
-}
-
-function escapedExactRegex(value: string): RegExp {
-  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`^${escaped}$`, 'i');
+interface CandidateUser {
+  uid: string;
+  name: string;
+  role: string;
+  title: string;
+  department: string;
+  unit: string;
+  assignedCategories: string[];
 }
 
 function isManagerCandidate(roleRaw?: string | null): boolean {
@@ -44,150 +48,126 @@ function isManagerCandidate(roleRaw?: string | null): boolean {
   );
 }
 
-function resolveDepartmentManager(
-  users: Array<{
-    uid: string;
-    name: string;
-    role: string;
-    title: string;
-    department: string;
-    unit: string;
-  }>,
-  chosenDepartment: string,
-  targetUnit: string
-) {
-  const deptLower = chosenDepartment.trim().toLowerCase();
-  const matchingDeptManagers = users.filter((u) => {
-    const uDept = u.department.trim().toLowerCase();
-    return uDept === deptLower && isDepartmentManagerRole(u.role);
-  });
+function inferUnitFromLocation(locationText: string): string {
+  const lower = locationText.trim().toLowerCase();
+  if (/unit\s*[-–]?\s*2\b/.test(lower)) return 'UNIT-2';
+  if (/unit\s*[-–]?\s*1\b/.test(lower)) return 'UNIT - 1';
+  return 'UNIT - 1';
+}
 
-  const matchingDeptHeadUnit = matchingDeptManagers.find(
+function pickByUnit(candidates: CandidateUser[], targetUnit: string): CandidateUser | null {
+  if (candidates.length === 0) return null;
+  const unitMatch = candidates.find(
     (u) => matchesUnit(u.unit, targetUnit) || u.unit === 'All Units'
   );
-  if (matchingDeptHeadUnit) return matchingDeptHeadUnit;
-  if (matchingDeptManagers.length > 0) return matchingDeptManagers[0];
+  return unitMatch || candidates[0];
+}
 
-  // Next fallback: any manager/admin matching the department name even if stored with HEAD_MECHANIC_MANAGER / ADMIN / etc.
-  const deptManagerFallback = users.find(
+function resolveCategoryManager(
+  users: CandidateUser[],
+  category: MainAssetCategory,
+  department: string,
+  targetUnit: string
+): CandidateUser | null {
+  const deptLower = department.trim().toLowerCase();
+
+  // 1. Category-specific Managers / Admins explicitly assigned to this category
+  const explicitCategoryManagers = users.filter((u) => {
+    const scope = normalizeCategoryScopeList(u.assignedCategories);
+    return !scope.includes('ALL') && scope.includes(category) && isManagerCandidate(u.role);
+  });
+  const pickedExplicitMgr = pickByUnit(explicitCategoryManagers, targetUnit);
+  if (pickedExplicitMgr) return pickedExplicitMgr;
+
+  // 2. Any active staff/admin explicitly scoped to this category
+  const explicitCategoryUsers = users.filter((u) => {
+    const scope = normalizeCategoryScopeList(u.assignedCategories);
+    return !scope.includes('ALL') && scope.includes(category);
+  });
+  const pickedExplicitUser = pickByUnit(explicitCategoryUsers, targetUnit);
+  if (pickedExplicitUser) return pickedExplicitUser;
+
+  // 3. Department Managers matching the category's mapped department
+  const deptManagers = users.filter(
     (u) => u.department.trim().toLowerCase() === deptLower && isManagerCandidate(u.role)
   );
-  if (deptManagerFallback) return deptManagerFallback;
+  const pickedDeptMgr = pickByUnit(deptManagers, targetUnit);
+  if (pickedDeptMgr) return pickedDeptMgr;
 
-  // Next fallback: if user is in that exact department with unit match
-  const deptAnyStaff = users.find(
-    (u) =>
-      u.department.trim().toLowerCase() === deptLower &&
-      (matchesUnit(u.unit, targetUnit) || u.unit === 'All Units')
-  );
-  if (deptAnyStaff) return deptAnyStaff;
-
-  // Next fallback: trade-aligned supervisor/manager for EDP or Electrical Utilities
-  if (deptLower === 'edp') {
-    const edpMgr = users.find((u) => normalizeRole(u.role) === 'EDP_MANAGER');
-    if (edpMgr) return edpMgr;
+  // 4. Trade-aligned supervisor fallback
+  if (category === 'APPLIANCES') {
+    const edp = pickByUnit(
+      users.filter((u) => ['EDP_MANAGER', 'EDP', 'EDP_STAFF'].includes(normalizeRole(u.role))),
+      targetUnit
+    );
+    if (edp) return edp;
+  } else if (category === 'UTILITY') {
+    const elec = pickByUnit(
+      users.filter((u) =>
+        ['SENIOR_ELECTRICIAN', 'ELECTRICIAN'].includes(normalizeRole(u.role))
+      ),
+      targetUnit
+    );
+    if (elec) return elec;
+  } else if (category === 'MACHINE') {
+    const mech = pickByUnit(
+      users.filter((u) =>
+        ['SENIOR_MECHANIC', 'HEAD_MECHANIC_MANAGER', 'MECHANIC'].includes(normalizeRole(u.role))
+      ),
+      targetUnit
+    );
+    if (mech) return mech;
   }
-  if (deptLower.includes('electrical')) {
-    const elecMgr = users.find((u) => normalizeRole(u.role) === 'SENIOR_ELECTRICIAN');
-    if (elecMgr) return elecMgr;
-  }
 
-  // Final fallback: Overall Admin / Head Mechanic Manager
-  const adminMgr = users.find((u) =>
-    ['HEAD_MECHANIC_MANAGER', 'ASSET_MANAGER', 'ADMIN'].includes(normalizeRole(u.role))
+  // 5. Fallback: Overall Admin / Asset Manager / Head Mechanic Manager
+  return pickByUnit(
+    users.filter((u) =>
+      ['HEAD_MECHANIC_MANAGER', 'ASSET_MANAGER', 'ADMIN'].includes(normalizeRole(u.role))
+    ),
+    targetUnit
   );
-  return adminMgr || null;
 }
 
 export async function GET(req: Request) {
   try {
     const db = await getDatabase(req);
 
-    const [machines, deptDocs, rawUsers] = await Promise.all([
-      db
-        .collection<Machine>('machines')
-        .find(
-          {},
-          {
-            projection: {
-              _id: 0,
-              id: 1,
-              name: 1,
-              brand: 1,
-              model: 1,
-              category: 1,
-              type: 1,
-              typeName: 1,
-              unit: 1,
-              zone: 1,
-              area: 1,
-              currentLine: 1,
-              stationNo: 1,
-              department: 1,
-              status: 1,
-            },
-          }
-        )
-        .toArray(),
-      db
-        .collection<PublicDepartmentDoc>('departments')
-        .find({}, { projection: { _id: 0, id: 1, name: 1, description: 1 } })
-        .toArray(),
-      db
-        .collection<PublicUserDoc>('users')
-        .find(
-          { status: { $ne: 'INACTIVE' } },
-          {
-            projection: {
-              _id: 0,
-              uid: 1,
-              name: 1,
-              role: 1,
-              title: 1,
-              department: 1,
-              unit: 1,
-              assignedCategories: 1,
-            },
-          }
-        )
-        .toArray(),
-    ]);
+    const rawUsers = await db
+      .collection<PublicUserDoc>('users')
+      .find(
+        { status: { $ne: 'INACTIVE' } },
+        {
+          projection: {
+            _id: 0,
+            uid: 1,
+            name: 1,
+            role: 1,
+            title: 1,
+            department: 1,
+            unit: 1,
+            assignedCategories: 1,
+          },
+        }
+      )
+      .toArray();
 
     const managers = rawUsers
       .filter((u) => isManagerCandidate(String(u.role || '')))
       .map((u) => ({
         uid: String(u.uid || ''),
-        name: String(u.name || 'Department Manager'),
+        name: String(u.name || 'Category Manager'),
         role: String(normalizeRole(String(u.role || 'MANAGER'))),
-        title: String(u.title || 'Department Manager'),
+        title: String(u.title || 'Manager'),
         department: String(u.department || '').trim(),
         unit: String(u.unit || 'All Units'),
+        assignedCategories: normalizeCategoryScopeList(u.assignedCategories),
       }));
-
-    // Build unified department options from configured Departments + user/manager departments
-    const deptSet = new Map<string, { name: string; description?: string }>();
-    const addDept = (raw?: unknown, desc?: unknown) => {
-      const name = typeof raw === 'string' ? raw.trim() : '';
-      if (!name || name.toLowerCase() === 'factory floor') return;
-      const key = name.toLowerCase();
-      if (!deptSet.has(key)) {
-        deptSet.set(key, {
-          name,
-          description: typeof desc === 'string' ? desc.trim() : undefined,
-        });
-      }
-    };
-
-    deptDocs.forEach((d) => addDept(d.name, d.description));
-    managers.forEach((m) => addDept(m.department));
-    rawUsers.forEach((u) => addDept(u.department));
 
     return NextResponse.json({
       success: true,
       company: db.companyName,
       companySlug: db.tenant,
-      machines,
-      departments: Array.from(deptSet.values()),
+      categories: MANAGED_ASSET_CATEGORIES,
       managers,
     });
   } catch (err: unknown) {
@@ -212,13 +192,16 @@ export async function POST(req: Request) {
 
     const faultCategory = String(body.faultCategory || body.fault || '').trim();
     if (!faultCategory) {
-      throw new TenantError('Fault / complaint title is required', 400, 'INVALID_COMPLAINT');
+      throw new TenantError('Fault / complaint details are required', 400, 'INVALID_COMPLAINT');
     }
 
-    const department = String(body.department || '').trim();
-    if (!department) {
-      throw new TenantError('Please select a target department', 400, 'INVALID_DEPARTMENT');
+    const rawCategory = String(body.category || '').trim();
+    if (!rawCategory) {
+      throw new TenantError('Please select a category', 400, 'INVALID_CATEGORY');
     }
+    const category = normalizeMainAssetCategory(rawCategory);
+    const catMeta = getCategoryMeta(category);
+    const department = catMeta.department;
 
     const rawUrgency =
       body.urgency === undefined ? 'CRITICAL' : String(body.urgency).trim().toUpperCase();
@@ -227,31 +210,14 @@ export async function POST(req: Request) {
     }
     const urgency = rawUrgency as 'CRITICAL' | 'WARNING';
 
-    const requestedMachineId = String(body.machineId || '').trim();
-    const customAssetLabel = String(body.customAssetId || '').trim();
-    const selectedLocation = String(body.location || '').trim();
-    const selectedCategory = String(body.category || '').trim().toUpperCase();
+    const typedLocation = String(body.location || '').trim();
     const notes = String(body.notes || 'Raised via Common Complaint QR portal.').trim();
     const reportedBy = String(
       body.reportedBy || db.sessionUser?.name || 'Floor Reporter (Common QR)'
     ).trim();
 
-    let machine: Machine | null = null;
-    if (requestedMachineId && requestedMachineId !== 'GENERAL') {
-      machine = await db
-        .collection<Machine>('machines')
-        .findOne(
-          { id: { $regex: escapedExactRegex(requestedMachineId) } },
-          { projection: { _id: 0 } }
-        );
-      if (!machine) {
-        throw new TenantError('Selected asset was not found', 404, 'MACHINE_NOT_FOUND');
-      }
-    }
-
-    const resolvedUnit = machine?.unit || selectedLocation || 'UNIT - 1';
-    const resolvedLine =
-      machine?.currentLine || machine?.area || machine?.zone || selectedLocation || department;
+    const resolvedUnit = inferUnitFromLocation(typedLocation);
+    const resolvedLine = typedLocation || catMeta.label;
 
     const rawUsers = await db
       .collection<PublicUserDoc>('users')
@@ -266,34 +232,39 @@ export async function POST(req: Request) {
             title: 1,
             department: 1,
             unit: 1,
+            assignedCategories: 1,
           },
         }
       )
       .toArray();
 
-    const activeUsers = rawUsers.map((u) => ({
+    const activeUsers: CandidateUser[] = rawUsers.map((u) => ({
       uid: String(u.uid || ''),
-      name: String(u.name || 'Department Manager'),
+      name: String(u.name || 'Manager'),
       role: String(u.role || 'STAFF'),
-      title: String(u.title || 'Department Manager'),
+      title: String(u.title || 'Manager'),
       department: String(u.department || ''),
       unit: String(u.unit || 'All Units'),
+      assignedCategories: normalizeCategoryScopeList(u.assignedCategories),
     }));
 
-    const matchedManager = resolveDepartmentManager(activeUsers, department, resolvedUnit);
+    const matchedManager = resolveCategoryManager(
+      activeUsers,
+      category,
+      department,
+      resolvedUnit
+    );
     const managerName = matchedManager?.name || null;
 
     const nowIso = new Date().toISOString();
     const ticketId = `WO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
-    const machineIdValue = machine?.id || customAssetLabel || 'GENERAL-ASSET';
-    const machineCategoryValue = (machine?.category ||
-      (selectedCategory && selectedCategory !== 'ALL' ? selectedCategory : 'MACHINE')) as Machine['category'];
+    const machineIdLabel = `${category}-COMPLAINT`;
 
     const ticket: RepairTicket = {
       id: ticketId,
-      machineId: machineIdValue,
-      machineType: machine?.typeName || machine?.type || normalizeMainAssetCategory(machineCategoryValue),
-      assetCategory: machineCategoryValue,
+      machineId: machineIdLabel,
+      machineType: catMeta.label,
+      assetCategory: category,
       department,
       targetDepartment: department,
       assignedToManager: managerName,
@@ -313,7 +284,7 @@ export async function POST(req: Request) {
       partsUsed: [],
     };
 
-    const writes: Promise<unknown>[] = [
+    await Promise.all([
       db.collection('repair_tickets').insertOne({
         ...ticket,
         company: db.companyName,
@@ -322,8 +293,8 @@ export async function POST(req: Request) {
       db.collection('notifications').insertOne({
         id: `NOTIF-COMP-${ticketId}`,
         type: urgency === 'CRITICAL' ? 'CRITICAL_BREAKDOWN' : 'GENERAL',
-        title: `Complaint (${department}): ${machineIdValue}`,
-        message: `${faultCategory}${resolvedLine ? ` • ${resolvedLine}` : ''}${managerName ? ` • Routed to ${managerName}` : ''}`,
+        title: `${catMeta.label} Complaint (${resolvedLine})`,
+        message: `${faultCategory}${managerName ? ` • Sent to ${managerName}` : ''}`,
         targetRole: (matchedManager ? normalizeRole(matchedManager.role) : 'MANAGER') as RepairTicket['status'],
         targetUserId: matchedManager?.uid || undefined,
         targetUnit: resolvedUnit,
@@ -335,66 +306,48 @@ export async function POST(req: Request) {
         meta: {
           type: 'COMMON_COMPLAINT',
           ticketId,
-          machineId: machineIdValue,
+          category,
           department,
+          location: resolvedLine,
           managerName,
-          url: machine?.id
-            ? `/${db.tenant}/scan/${encodeURIComponent(machine.id)}?tab=report`
-            : `/${db.tenant}/dashboard/messages`,
+          url: `/${db.tenant}/dashboard/messages`,
         },
       }),
-    ];
-
-    if (machine) {
-      writes.push(
-        db.collection('machines').updateOne(
-          { id: machine.id },
-          { $set: { status: 'BREAKDOWN' as MachineStatus, updatedAt: nowIso } }
-        )
-      );
-    }
-
-    await Promise.all(writes);
-
-    if (machine && managerName) {
-      await ensureMechanicCallLoopForTicket(db, ticket, machine).catch((callErr) => {
-        console.warn('[Common Complaint] Mechanic call loop warning:', (callErr as Error)?.message || callErr);
-      });
-    }
+    ]);
 
     await sendTelegramAlert({
       companySlug: db.tenant,
       category: 'BREAKDOWN',
       ticketId: ticket.id,
-      title: `[${department}] ${ticket.faultCategory}`,
+      title: `[${catMeta.label}] ${ticket.faultCategory}`,
       unit: ticket.unit || 'UNIT - 1',
-      machineId: machineIdValue,
-      machineName: machine?.model || machine?.name || ticket.machineType,
+      machineId: machineIdLabel,
+      machineName: catMeta.label,
       line: ticket.line,
-      zone: machine?.zone || machine?.area || department,
+      zone: department,
       issue: ticket.faultDetails,
       severity: ticket.urgency === 'CRITICAL' ? 'CRITICAL' : 'HIGH',
-      assignedTo: managerName || `${department} Manager`,
+      assignedTo: managerName || `${catMeta.label} Manager`,
       timestamp: nowIso,
     }).catch(() => {});
 
-    if (machine) {
-      after(async () => {
-        await notifyBreakdownPush({
-          db,
-          companySlug: db.tenant,
-          companyName: db.companyName,
-          ticket,
-          machine,
-        });
+    after(async () => {
+      await notifyBreakdownPush({
+        db,
+        companySlug: db.tenant,
+        companyName: db.companyName,
+        ticket,
+        machine: null,
       });
-    }
+    });
 
     return NextResponse.json({
       success: true,
       ticketId,
       ticket,
+      category: catMeta.label,
       department,
+      location: resolvedLine,
       managerName,
       companySlug: db.tenant,
     });

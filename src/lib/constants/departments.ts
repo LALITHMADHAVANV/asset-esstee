@@ -326,6 +326,16 @@ export function isCategoryAllowedForUser(
   return allowed.includes(mainCat);
 }
 
+export function getCategoryMeta(
+  category?: AssetCategory | string | null
+): ManagedAssetCategoryMeta {
+  const normalized = normalizeMainAssetCategory(category);
+  return (
+    MANAGED_ASSET_CATEGORIES.find((m) => m.id === normalized) ||
+    MANAGED_ASSET_CATEGORIES[0]
+  );
+}
+
 export function formatCategoryScopeLabel(assignedCategories?: string[] | null): string {
   const normalized = normalizeCategoryScopeList(assignedCategories);
   if (normalized.includes('ALL')) return 'Overall Admin (All Categories)';

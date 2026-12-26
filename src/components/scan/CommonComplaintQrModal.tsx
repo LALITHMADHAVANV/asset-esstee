@@ -69,12 +69,12 @@ export function CommonComplaintQrModal({ isOpen, onClose }: CommonComplaintQrMod
   <body>
     <div class="poster">
       <h1>Common Complaint QR</h1>
-      <p>Scan to raise a complaint for any asset &amp; route directly to the Department Manager</p>
+      <p>Scan to raise a complaint by category &amp; location — routes automatically to that category's Manager</p>
       <div class="qr">${svgMarkup}</div>
       <div class="steps">
         1. Scan QR with any mobile camera or Gear Track Scanner<br/>
-        2. Filter by Asset Category &amp; Location<br/>
-        3. Select the Department to auto-route to its Manager
+        2. Pick Category &amp; type Location + Fault<br/>
+        3. Message automatically goes to that Category's Manager
       </div>
       <div class="url">${qrUrl}</div>
     </div>
@@ -99,7 +99,7 @@ export function CommonComplaintQrModal({ isOpen, onClose }: CommonComplaintQrMod
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">Common Complaint QR</h2>
               <p className="text-[11px] text-slate-500">
-                Single QR for all categories, locations &amp; departments
+                Single QR routed by category to the responsible manager
               </p>
             </div>
           </div>
@@ -126,7 +126,7 @@ export function CommonComplaintQrModal({ isOpen, onClose }: CommonComplaintQrMod
 
           <div className="w-full space-y-1.5">
             <p className="text-xs font-bold text-slate-800">
-              Filter by Category &amp; Location, then pick Department Manager
+              Select Category &amp; type Location to route automatically by category
             </p>
             <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono text-slate-600 break-all">
               {qrUrl}
