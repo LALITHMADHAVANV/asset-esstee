@@ -29,6 +29,7 @@ import {
   RotateCcw,
   Printer,
   FileText,
+  FileCheck2,
   BadgeAlert,
   ShieldCheck,
   MapPin,
@@ -730,6 +731,44 @@ export function StoreDashboard({
 
   return (
     <div className="space-y-6 pb-16 max-w-7xl mx-auto">
+      {/* ─── STORE ACTIONS HEADER ──────────────────────────────── */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-base font-extrabold text-slate-900">
+            Store &amp; Tool Crib Operations
+          </h1>
+          <p className="text-xs text-slate-500">
+            Create monthly indents, submit quotation approvals, issue spares, and track crib stock
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsNewIndentModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>New Indent</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => router.push('/dashboard/quotation-approvals')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl transition cursor-pointer"
+          >
+            <FileCheck2 className="w-3.5 h-3.5" />
+            <span>Quotation Approval</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsIssueModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Issue Part</span>
+          </button>
+        </div>
+      </div>
+
       {/* ─── 2. PLAIN-ENGLISH KPI STRIP ───────────────────────────── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
         <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-2xs">
@@ -979,6 +1018,15 @@ export function StoreDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setIsNewIndentModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-xs transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Indent</span>
+            </button>
+
             <button
               onClick={() => router.push('/dashboard/store-inbox')}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl transition cursor-pointer"

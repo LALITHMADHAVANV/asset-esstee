@@ -350,6 +350,11 @@ export function Sidebar() {
                 badge: pendingStoreCount > 0 ? pendingStoreCount : null,
                 badgeColor: 'bg-rose-500 text-white animate-pulse',
               },
+              {
+                label: 'Quotation Approvals',
+                href: '/dashboard/quotation-approvals',
+                icon: FileCheck2,
+              },
             ],
           },
           {

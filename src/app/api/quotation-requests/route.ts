@@ -18,7 +18,7 @@ type StoredQuotationRequest = QuotationApprovalRequest & Document & {
 
 function requireRole(
   role: string,
-  allowed: Array<'CEO' | 'ADMIN' | 'ASSET_MANAGER' | 'SENIOR_MECHANIC' | 'SENIOR_ELECTRICIAN'>
+  allowed: Array<'CEO' | 'ADMIN' | 'ASSET_MANAGER' | 'SENIOR_MECHANIC' | 'SENIOR_ELECTRICIAN' | 'STORE_PERSON'>
 ) {
   if (!allowed.includes(normalizeRole(role) as typeof allowed[number])) {
     throw new TenantError('You do not have permission to access quotation requests.', 403, 'FORBIDDEN');
@@ -63,7 +63,7 @@ export async function GET(req: Request) {
     const db = await getDatabase(req);
     const role = db.sessionUser?.role;
     if (!role) throw new TenantError('Please sign in to view quotation requests.', 401, 'AUTH_REQUIRED');
-    requireRole(role, ['CEO', 'ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN']);
+    requireRole(role, ['CEO', 'ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN', 'STORE_PERSON']);
 
     const collection = db.rawCollection<StoredQuotationRequest>('quotation_requests');
     const attachmentId = new URL(req.url).searchParams.get('attachment');
@@ -105,7 +105,7 @@ export async function POST(req: Request) {
     const db = await getDatabase(req);
     const sessionUser = db.sessionUser;
     if (!sessionUser) throw new TenantError('Please sign in to submit a quotation request.', 401, 'AUTH_REQUIRED');
-    requireRole(sessionUser.role, ['ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN']);
+    requireRole(sessionUser.role, ['ADMIN', 'ASSET_MANAGER', 'SENIOR_MECHANIC', 'SENIOR_ELECTRICIAN', 'STORE_PERSON']);
 
     let form: FormData;
     try {

@@ -172,6 +172,7 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
       '/dashboard',
       '/dashboard/store-inbox',
       '/dashboard/inventory',
+      '/dashboard/quotation-approvals',
       '/dashboard/asset-types',
       '/dashboard/history',
       '/dashboard/messages',

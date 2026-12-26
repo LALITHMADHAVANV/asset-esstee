@@ -195,6 +195,11 @@ export function Navbar() {
             badgeColor: 'bg-amber-100 text-amber-800',
           },
           {
+            label: 'Quotation Approvals',
+            href: '/dashboard/quotation-approvals',
+            icon: FileCheck2,
+          },
+          {
             label: 'Equipment Fleet',
             href: '/dashboard/asset-types',
             icon: Boxes,

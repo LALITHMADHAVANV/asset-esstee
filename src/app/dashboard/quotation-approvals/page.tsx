@@ -47,6 +47,7 @@ export default function QuotationApprovalsPage() {
     'HEAD_MECHANIC_MANAGER',
     'SENIOR_MECHANIC',
     'SENIOR_ELECTRICIAN',
+    'STORE_PERSON',
   ].includes(currentRole);
 
   const [requests, setRequests] = useState<QuotationApprovalRequest[]>([]);
