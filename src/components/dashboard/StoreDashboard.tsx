@@ -340,7 +340,7 @@ export function StoreDashboard({
       if (userMatch) return userMatch;
     }
     return locationCatalog[0];
-  }, [locationCatalog, issueUnit, user?.unit]);
+  }, [locationCatalog, issueUnit, user]);
 
   const effectiveIssueUnit = selectedUnitNode?.code || issueUnit || 'UNIT - 1';
   const availableZones = useMemo(() => selectedUnitNode?.zones || [], [selectedUnitNode]);
@@ -518,6 +518,19 @@ export function StoreDashboard({
 
   // ─── 4. CREATE NEW INDENT MODAL STATE ───────────────────────────
   const [isNewIndentModalOpen, setIsNewIndentModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isIssueModalOpen && !isRestockModalOpen && !isNewIndentModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsIssueModalOpen(false);
+        setIsRestockModalOpen(false);
+        setIsNewIndentModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isIssueModalOpen, isRestockModalOpen, isNewIndentModalOpen]);
   const [indentMonth, setIndentMonth] = useState(
     new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })
   );
@@ -1324,9 +1337,16 @@ export function StoreDashboard({
 
       {/* ─── MODAL A: ISSUE PART TO MECHANIC ──────────────────────── */}
       {isIssueModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsIssueModalOpen(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between px-5 sm:px-6 pt-5 pb-3 border-b border-slate-100 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold">
                   <Wrench className="w-5 h-5" />
@@ -1342,6 +1362,7 @@ export function StoreDashboard({
               </div>
               <button
                 type="button"
+                aria-label="Close issue modal"
                 onClick={() => setIsIssueModalOpen(false)}
                 className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition cursor-pointer"
               >
@@ -1349,7 +1370,8 @@ export function StoreDashboard({
               </button>
             </div>
 
-            <form onSubmit={handleConfirmIssue} className="space-y-3.5 text-xs">
+            <form onSubmit={handleConfirmIssue} className="flex flex-col flex-1 min-h-0 text-xs">
+              <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-3.5">
               {/* Mechanic Selection */}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
@@ -1610,12 +1632,14 @@ export function StoreDashboard({
                 />
               </div>
 
-              {/* Modal Actions */}
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              </div>
+
+              {/* Modal Actions (always pinned at bottom) */}
+              <div className="flex items-center justify-end gap-2 px-5 sm:px-6 py-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsIssueModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition cursor-pointer"
+                  className="px-4 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold transition cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1634,8 +1658,15 @@ export function StoreDashboard({
 
       {/* ─── MODAL: RESTOCK CRIB SPARES WITH AUTO-FILL & NOTIFICATION (POINT 8) ─ */}
       {isRestockModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsRestockModalOpen(false);
+          }}
+        >
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold">
