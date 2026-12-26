@@ -1,4 +1,5 @@
 import { UserRole } from '@/types/cmms';
+import { isAccountsDepartment } from '@/lib/constants/departments';
 
 /**
  * Normalizes any role string (e.g. from DB, custom department name, or input casing)
@@ -128,7 +129,11 @@ export function canManageOperations(role?: string | null): boolean {
 /**
  * Checks whether a given role is allowed to view a specific route path.
  */
-export function canAccessRoute(rawRole: string | null | undefined, pathname: string): boolean {
+export function canAccessRoute(
+  rawRole: string | null | undefined,
+  pathname: string,
+  rawDepartment?: string | null
+): boolean {
   const role = normalizeRole(rawRole);
   const cleanPath = pathname
     .replace(/^\/[^/]+(?=\/dashboard)/, '')
@@ -137,6 +142,14 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
   // Admin, Asset Manager, and Head Mechanic Manager have full administrative access
   if (role === 'ADMIN' || role === 'ASSET_MANAGER' || role === 'HEAD_MECHANIC_MANAGER') {
     return true;
+  }
+
+  // Accounts team: restricted strictly to Approved Quotations page only
+  if (role !== 'CEO' && isAccountsDepartment(rawDepartment, rawRole)) {
+    return (
+      cleanPath === '/dashboard/quotation-approvals' ||
+      cleanPath.startsWith('/dashboard/quotation-approvals/')
+    );
   }
 
   if (
@@ -194,6 +207,7 @@ export function canAccessRoute(rawRole: string | null | undefined, pathname: str
       '/dashboard/asset-types',
       '/dashboard/floor-tracker',
       '/dashboard/ppm-scheduler',
+      ...(isAccountsDepartment(rawDepartment, rawRole) ? ['/dashboard/quotation-approvals'] : []),
     ];
     return mechanicAllowed.some((r) => cleanPath === r || cleanPath.startsWith(`${r}/`));
   }

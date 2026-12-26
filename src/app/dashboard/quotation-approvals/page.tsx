@@ -3,13 +3,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  CheckCircle2,
   ExternalLink,
   FileCheck2,
   LoaderCircle,
   Paperclip,
   Plus,
+  Printer,
   RotateCw,
   Search,
+  ShieldCheck,
   Upload,
   X,
 } from 'lucide-react';
@@ -17,8 +20,13 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { apiFetch, subscribeMachines } from '@/lib/services/cmmsService';
 import { normalizeRole } from '@/lib/constants/roles';
+import { isAccountsDepartment } from '@/lib/constants/departments';
 import { matchesUnit } from '@/lib/constants/units';
 import { textValue } from '@/lib/textValue';
+import {
+  DigitalSignaturePad,
+  SignatureCaptureValue,
+} from '@/components/quotation/DigitalSignaturePad';
 import type { Machine, QuotationApprovalRequest } from '@/types/cmms';
 
 const MAX_QUOTATION_BYTES = 5 * 1024 * 1024;
@@ -40,27 +48,36 @@ export default function QuotationApprovalsPage() {
   const { showToast } = useToast();
 
   const currentRole = normalizeRole(user?.role || role);
+  const isAccountsDept = isAccountsDepartment(user?.department, user?.role);
   const canReview = ['CEO', 'ADMIN', 'ASSET_MANAGER'].includes(currentRole);
-  const canSubmit = [
-    'ADMIN',
-    'ASSET_MANAGER',
-    'HEAD_MECHANIC_MANAGER',
-    'SENIOR_MECHANIC',
-    'SENIOR_ELECTRICIAN',
-    'EDP_MANAGER',
-    'MANAGER',
-    'STORE_PERSON',
-  ].includes(currentRole);
+  const isAccountsOnly = isAccountsDept && !canReview && currentRole !== 'HEAD_MECHANIC_MANAGER';
+  const canSubmit =
+    !isAccountsOnly &&
+    [
+      'ADMIN',
+      'ASSET_MANAGER',
+      'HEAD_MECHANIC_MANAGER',
+      'SENIOR_MECHANIC',
+      'SENIOR_ELECTRICIAN',
+      'EDP_MANAGER',
+      'MANAGER',
+      'STORE_PERSON',
+    ].includes(currentRole);
 
   const [requests, setRequests] = useState<QuotationApprovalRequest[]>([]);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [signaturesById, setSignaturesById] = useState<Record<string, SignatureCaptureValue>>({});
+  const [accountsNotes, setAccountsNotes] = useState<Record<string, string>>({});
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'APPROVED' | 'PENDING'>('ALL');
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState('');
   const [activeRequestId, setActiveRequestId] = useState('');
   const previousStatuses = useRef<Record<string, string>>({});
 
   // Quotation Request submission form state
-  const [isSubmitOpen, setIsSubmitOpen] = useState(() => !['CEO'].includes(currentRole));
+  const [isSubmitOpen, setIsSubmitOpen] = useState(
+    () => !['CEO'].includes(currentRole) && !isAccountsDept
+  );
   const [machines, setMachines] = useState<Machine[]>([]);
   const [assetSearch, setAssetSearch] = useState('');
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
@@ -229,17 +246,32 @@ export default function QuotationApprovalsPage() {
     }
 
     setActiveRequestId(request.id);
+    const sig = signaturesById[request.id] || {
+      signatureType: 'TYPED' as const,
+      signatureText: user?.name || currentRole,
+    };
     try {
       const response = await apiFetch('/api/quotation-requests', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: request.id, status, reviewNote }),
+        body: JSON.stringify({
+          id: request.id,
+          status,
+          reviewNote,
+          ...(status === 'APPROVED_BY_CEO'
+            ? {
+                signatureType: sig.signatureType,
+                signatureText: sig.signatureText,
+                signatureImageData: sig.signatureImageData,
+              }
+            : {}),
+        }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Could not update this request.');
       showToast(
         status === 'APPROVED_BY_CEO'
-          ? 'Quotation request approved.'
+          ? 'Quotation approved and digitally signed.'
           : 'Quotation request rejected.',
         'success'
       );
@@ -254,8 +286,98 @@ export default function QuotationApprovalsPage() {
     }
   };
 
+  const acknowledgeInAccounts = async (request: QuotationApprovalRequest) => {
+    setActiveRequestId(request.id);
+    try {
+      const response = await apiFetch('/api/quotation-requests', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: request.id,
+          action: 'ACCOUNTS_ACKNOWLEDGE',
+          accountsNote: (accountsNotes[request.id] || '').trim(),
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Could not acknowledge quotation.');
+      showToast('Quotation acknowledged for Accounts processing.', 'success');
+      await loadRequests();
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : 'Could not acknowledge quotation.',
+        'error'
+      );
+    } finally {
+      setActiveRequestId('');
+    }
+  };
+
+  const printSignedCertificate = (request: QuotationApprovalRequest) => {
+    const sig = request.digitalSignature;
+    const printWin = window.open('', '_blank', 'width=720,height=860');
+    if (!printWin) {
+      window.print();
+      return;
+    }
+    const sigVisual = sig?.signatureImageData
+      ? `<img src="${sig.signatureImageData}" alt="Digital Signature" style="max-height:70px;display:block;margin:8px 0;" />`
+      : `<div style="font-family:Georgia,serif;font-style:italic;font-size:24px;font-weight:700;color:#0f172a;margin:8px 0;">${(sig?.signatureText || request.approvedBy || 'Authorized Officer').replace(/</g, '&lt;')}</div>`;
+    printWin.document.write(`<!doctype html>
+<html>
+  <head>
+    <title>Approved Quotation Certificate — ${request.id}</title>
+    <style>
+      body { font-family: Arial, sans-serif; padding: 32px; color: #0f172a; background: #fff; }
+      .card { border: 2px solid #0f172a; border-radius: 14px; padding: 28px; max-width: 640px; margin: 0 auto; }
+      .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 11px; font-weight: 800; text-transform: uppercase; }
+      h1 { font-size: 20px; margin: 12px 0 4px; }
+      .meta { margin: 16px 0; font-size: 12px; line-height: 1.7; background: #f8fafc; padding: 14px; border-radius: 10px; border: 1px solid #e2e8f0; }
+      .sig-box { margin-top: 20px; padding: 16px; border: 2px dashed #10b981; border-radius: 12px; background: #ecfdf5; }
+      .hash { font-family: monospace; font-size: 10px; word-break: break-all; color: #475569; margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <span class="badge">Approved &amp; Digitally Signed</span>
+      <h1>${request.quotationName.replace(/</g, '&lt;')}</h1>
+      <div class="meta">
+        <strong>Request ID:</strong> ${request.id}<br/>
+        <strong>Requested By:</strong> ${request.requestedBy.replace(/</g, '&lt;')} (${new Date(request.requestedAt).toLocaleString()})<br/>
+        ${request.assetIds?.length || request.assetId ? `<strong>Assets:</strong> ${(request.assetIds || [request.assetId]).filter(Boolean).join(', ')}<br/>` : ''}
+        ${request.remark ? `<strong>Remark:</strong> ${request.remark.replace(/</g, '&lt;')}<br/>` : ''}
+        ${request.reviewNote ? `<strong>Officer Note:</strong> ${request.reviewNote.replace(/</g, '&lt;')}<br/>` : ''}
+      </div>
+      <div class="sig-box">
+        <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#065f46;">Verified Officer Digital Signature</div>
+        ${sigVisual}
+        <div style="font-size:12px;">
+          <strong>Signed By:</strong> ${(sig?.signedBy || request.approvedBy || 'Officer').replace(/</g, '&lt;')} (${sig?.signedByRole || request.approvedByRole || 'CEO / ADMIN'})<br/>
+          <strong>Signature ID:</strong> ${sig?.signatureId || 'VERIFIED'}<br/>
+          <strong>Signed At:</strong> ${new Date(sig?.signedAt || request.approvedAt || request.requestedAt).toLocaleString()}
+        </div>
+        ${sig?.signatureHash ? `<div class="hash">HMAC-SHA256 Digest: ${sig.signatureHash}</div>` : ''}
+      </div>
+    </div>
+    <script>window.onload = function() { window.print(); };</script>
+  </body>
+</html>`);
+    printWin.document.close();
+  };
+
   const pendingCount = requests.filter((r) => r.status === 'PENDING_CEO_APPROVAL').length;
   const approvedCount = requests.filter((r) => r.status === 'APPROVED_BY_CEO').length;
+  const visibleRequests = useMemo(() => {
+    if (isAccountsOnly) {
+      return requests.filter((r) => r.status === 'APPROVED_BY_CEO');
+    }
+    if (statusFilter === 'APPROVED') {
+      return requests.filter((r) => r.status === 'APPROVED_BY_CEO');
+    }
+    if (statusFilter === 'PENDING') {
+      return requests.filter((r) => r.status === 'PENDING_CEO_APPROVAL');
+    }
+    return requests;
+  }, [requests, statusFilter, isAccountsOnly]);
 
   return (
     <div className="space-y-6">
@@ -263,15 +385,25 @@ export default function QuotationApprovalsPage() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-600">
-              {canReview ? 'CEO & Management Review' : 'Quotation Approval Request'}
+              {canReview
+                ? 'CEO & Management Review'
+                : isAccountsDept
+                  ? 'Accounts Department • Signed Approvals'
+                  : 'Quotation Approval Request'}
             </p>
             <h1 className="mt-1 text-2xl font-black text-slate-900">
-              {canReview ? 'Quotation Approvals' : 'Quotation Approval Requests'}
+              {canReview
+                ? 'Quotation Approvals'
+                : isAccountsDept
+                  ? 'Approved Quotations & Digital Signatures'
+                  : 'Quotation Approval Requests'}
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-slate-500">
               {canReview
-                ? 'Review independently submitted quotation requests and attachments. This approval flow is separate from the DC system.'
-                : 'Submit vendor quotations for machinery repair, spare parts, or overhaul and track CEO approval status.'}
+                ? 'Review submitted quotation requests and attach your digital signature upon approval for the Accounts department.'
+                : isAccountsDept
+                  ? 'Receive quotations approved and digitally signed by the CEO / Overall Admin, verify digital signature IDs, and acknowledge receipt.'
+                  : 'Submit vendor quotations for machinery repair, spare parts, or overhaul and track CEO/Admin approval and digital signature status.'}
             </p>
           </div>
 
@@ -288,13 +420,19 @@ export default function QuotationApprovalsPage() {
             )}
 
             <div className="flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-4 py-2.5">
-              <span className="text-xl font-black font-mono text-amber-700">{pendingCount}</span>
+              <span className="text-xl font-black font-mono text-amber-700">
+                {isAccountsOnly ? approvedCount : pendingCount}
+              </span>
               <span className="text-xs font-semibold text-amber-800">
-                {canReview ? 'pending review' : 'awaiting approval'}
+                {isAccountsOnly
+                  ? 'approved quotations'
+                  : canReview
+                    ? 'pending review'
+                    : 'awaiting approval'}
               </span>
             </div>
 
-            {!canReview && (
+            {!canReview && !isAccountsOnly && (
               <div className="hidden sm:flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5">
                 <span className="text-xl font-black font-mono text-emerald-700">
                   {approvedCount}
@@ -513,26 +651,50 @@ export default function QuotationApprovalsPage() {
 
       {/* Requests and Quotations List */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-black text-slate-900">
-              {canReview ? 'Requests and quotations' : 'Your Submitted Quotation Requests'}
+              {canReview
+                ? 'Requests and quotations'
+                : isAccountsDept
+                  ? 'Approved Quotations Received (Accounts Inbox)'
+                  : 'Your Submitted Quotation Requests'}
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              A valid quotation attachment is required for every approval request.
+              Approved quotations carry a database-stored digital signature from the approving officer.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setLoading(true);
-              void loadRequests();
-            }}
-            disabled={loading}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-          >
-            <RotateCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {!isAccountsOnly && (
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+                {(['ALL', 'APPROVED', 'PENDING'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => setStatusFilter(tab)}
+                    className={`px-2.5 py-1 rounded-md cursor-pointer transition ${
+                      statusFilter === tab
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab === 'ALL' ? 'All' : tab === 'APPROVED' ? `Approved (${approvedCount})` : `Pending (${pendingCount})`}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setLoading(true);
+                void loadRequests();
+              }}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+            >
+              <RotateCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
         </div>
 
         {pageError && (
@@ -545,15 +707,22 @@ export default function QuotationApprovalsPage() {
             <LoaderCircle className="h-4 w-4 animate-spin" />
             Loading approval requests…
           </div>
-        ) : requests.length === 0 ? (
+        ) : visibleRequests.length === 0 ? (
           <p className="py-10 text-center text-sm text-slate-500">
-            No quotation requests have been submitted yet.
+            {isAccountsDept
+              ? 'No approved quotations from CEO or Overall Admin yet.'
+              : 'No quotation requests match this filter.'}
           </p>
         ) : (
           <div className="space-y-4">
-            {requests.map((request) => {
+            {visibleRequests.map((request) => {
               const isPending = request.status === 'PENDING_CEO_APPROVAL';
               const isBusy = activeRequestId === request.id;
+              const sig = request.digitalSignature;
+              const currentSigValue = signaturesById[request.id] || {
+                signatureType: 'TYPED' as const,
+                signatureText: user?.name || currentRole,
+              };
               return (
                 <article key={request.id} className="rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
@@ -567,6 +736,12 @@ export default function QuotationApprovalsPage() {
                         >
                           {request.status.replaceAll('_', ' ')}
                         </span>
+                        {request.accountsReceivedAt && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Accounts Received
+                          </span>
+                        )}
                       </div>
                       <p className="mt-2 text-xs text-slate-500">Request ID: {request.id}</p>
                       <p className="mt-2 text-[11px] text-slate-400">
@@ -574,12 +749,60 @@ export default function QuotationApprovalsPage() {
                         {new Date(request.requestedAt).toLocaleString()}
                       </p>
                       {request.status === 'APPROVED_BY_CEO' && (
-                        <p
+                        <div
                           role="status"
-                          className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2 text-xs font-semibold text-emerald-800"
+                          className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 space-y-2"
                         >
-                          Approved by {request.approvedBy || 'CEO'}
-                        </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-900">
+                              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                              Approved &amp; Digitally Signed by{' '}
+                              {sig?.signedBy || request.approvedBy || 'CEO / Overall Admin'} (
+                              {sig?.signedByRole || request.approvedByRole || 'OFFICER'})
+                            </span>
+                            {sig?.signatureId && (
+                              <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-emerald-200 text-emerald-800">
+                                {sig.signatureId}
+                              </span>
+                            )}
+                          </div>
+
+                          {sig?.signatureImageData ? (
+                            <div className="inline-block rounded-lg border border-emerald-200 bg-white px-3 py-1.5">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={sig.signatureImageData}
+                                alt={`Digital signature of ${sig.signedBy}`}
+                                className="h-12 object-contain"
+                              />
+                            </div>
+                          ) : (
+                            <div className="inline-block rounded-lg border border-emerald-200 bg-white px-4 py-1.5 font-serif italic text-base font-bold text-slate-900">
+                              {sig?.signatureText || request.approvedBy || 'Authorized Signatory'}
+                            </div>
+                          )}
+
+                          <div className="text-[10px] text-emerald-800 space-y-0.5">
+                            <div>
+                              Signed on:{' '}
+                              {new Date(
+                                sig?.signedAt || request.approvedAt || request.requestedAt
+                              ).toLocaleString()}
+                            </div>
+                            {sig?.signatureHash && (
+                              <div className="font-mono truncate">
+                                Verification Hash: {sig.signatureHash}
+                              </div>
+                            )}
+                            {request.accountsReceivedAt && (
+                              <div className="font-semibold text-indigo-800 pt-1">
+                                Received by Accounts: {request.accountsReceivedBy} on{' '}
+                                {new Date(request.accountsReceivedAt).toLocaleString()}
+                                {request.accountsNote ? ` — "${request.accountsNote}"` : ''}
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       )}
                       {request.status === 'REJECTED' && (
                         <p
@@ -620,18 +843,37 @@ export default function QuotationApprovalsPage() {
                           Review note: {request.reviewNote}
                         </p>
                       )}
-                      <a
-                        href={`/api/quotation-requests?attachment=${encodeURIComponent(request.id)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-3 inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" /> View quotation ({request.quotationName})
-                      </a>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <a
+                          href={`/api/quotation-requests?attachment=${encodeURIComponent(request.id)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" /> View quotation ({request.quotationName})
+                        </a>
+                        {request.status === 'APPROVED_BY_CEO' && (
+                          <button
+                            type="button"
+                            onClick={() => printSignedCertificate(request)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                          >
+                            <Printer className="h-3.5 w-3.5 text-emerald-700" />
+                            <span>Signed Quotation PDF</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {isPending && canReview && (
                       <div className="w-full space-y-3 xl:max-w-sm">
+                        <DigitalSignaturePad
+                          signerName={user?.name || currentRole}
+                          value={currentSigValue}
+                          onChange={(nextSig) =>
+                            setSignaturesById((curr) => ({ ...curr, [request.id]: nextSig }))
+                          }
+                        />
                         <label className="block">
                           <span className="mb-1 block text-[11px] font-bold text-slate-600">
                             Review note{' '}
@@ -663,7 +905,7 @@ export default function QuotationApprovalsPage() {
                             ) : (
                               <Check className="h-3.5 w-3.5" />
                             )}{' '}
-                            Approve
+                            Approve &amp; Sign
                           </button>
                           <button
                             type="button"
@@ -676,6 +918,37 @@ export default function QuotationApprovalsPage() {
                         </div>
                       </div>
                     )}
+
+                    {request.status === 'APPROVED_BY_CEO' &&
+                      !request.accountsReceivedAt &&
+                      (isAccountsDept || ['ADMIN', 'ASSET_MANAGER'].includes(currentRole)) && (
+                        <div className="w-full space-y-2.5 xl:max-w-xs rounded-xl border border-indigo-200 bg-indigo-50/40 p-3">
+                          <p className="text-[11px] font-extrabold text-indigo-950">
+                            Accounts Processing Confirmation
+                          </p>
+                          <input
+                            type="text"
+                            value={accountsNotes[request.id] || ''}
+                            onChange={(e) =>
+                              setAccountsNotes((curr) => ({
+                                ...curr,
+                                [request.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Voucher / tally / payment note (optional)"
+                            className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-indigo-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void acknowledgeInAccounts(request)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white cursor-pointer transition"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            <span>Acknowledge in Accounts</span>
+                          </button>
+                        </div>
+                      )}
                   </div>
                 </article>
               );

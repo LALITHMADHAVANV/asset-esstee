@@ -7,6 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { canAccessRoute, normalizeRole } from '@/lib/constants/roles';
+import { isAccountsDepartment } from '@/lib/constants/departments';
 
 export function RouteGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -15,7 +16,11 @@ export function RouteGuard({ children }: { children: React.ReactNode }) {
   const { showToast } = useToast();
 
   const userRole = normalizeRole(user?.role || role);
-  const isAuthorized = canAccessRoute(userRole, pathname);
+  const isAccountsOnlyUser =
+    Boolean(user) &&
+    !['ADMIN', 'ASSET_MANAGER', 'CEO', 'HEAD_MECHANIC_MANAGER'].includes(userRole) &&
+    isAccountsDepartment(user?.department, user?.role);
+  const isAuthorized = canAccessRoute(userRole, pathname, user?.department);
 
   useEffect(() => {
     if (isLoading) return;
@@ -39,16 +44,26 @@ export function RouteGuard({ children }: { children: React.ReactNode }) {
     // 2. If actual browser URL is scoped to another company, block and redirect
     if (browserSegments.length > 1 && browserSegments[1] === 'dashboard' && browserSegments[0] !== userSlug) {
       showToast(`Cross-company access restricted. Redirected to your ${user.company || userSlug} workspace.`, 'warning');
-      router.replace(`/${userSlug}/dashboard`);
+      router.replace(
+        isAccountsOnlyUser
+          ? `/${userSlug}/dashboard/quotation-approvals`
+          : `/${userSlug}/dashboard`
+      );
       return;
     }
 
-    // 3. Permission check
+    // 3. Accounts team lands directly on Approved Quotations without extra navbars/pages
+    if (isAccountsOnlyUser && !isAuthorized) {
+      router.replace(`/${userSlug}/dashboard/quotation-approvals`);
+      return;
+    }
+
+    // 4. Permission check
     if (!isAuthorized) {
       showToast('Access restricted: Your account credentials do not have permissions for this page.', 'warning');
       router.replace(`/${userSlug}/dashboard`);
     }
-  }, [user, userRole, isLoading, pathname, router, showToast, isAuthorized]);
+  }, [user, userRole, isAccountsOnlyUser, isLoading, pathname, router, showToast, isAuthorized]);
 
   // Prevent flash of content during loading
   if (isLoading) {

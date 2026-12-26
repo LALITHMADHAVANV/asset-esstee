@@ -39,7 +39,11 @@ import {
   isDepartmentStaffRole,
   normalizeRole,
 } from '@/lib/constants/roles';
-import { formatCategoryScopeLabel, isOverallCategoryAdmin } from '@/lib/constants/departments';
+import {
+  formatCategoryScopeLabel,
+  isAccountsDepartment,
+  isOverallCategoryAdmin,
+} from '@/lib/constants/departments';
 import {
   subscribeParts,
   subscribeRepairs,
@@ -267,6 +271,24 @@ export function Sidebar() {
         ];
       }
 
+      // Accounts team sees ONLY Approved Quotations — remove all other navbars
+      if (
+        !['ADMIN', 'ASSET_MANAGER', 'CEO', 'HEAD_MECHANIC_MANAGER'].includes(currentRole) &&
+        isAccountsDepartment(user?.department, user?.role)
+      ) {
+        return [
+          {
+            items: [
+              {
+                label: 'Approved Quotations',
+                href: '/dashboard/quotation-approvals',
+                icon: FileCheck2,
+              },
+            ],
+          },
+        ];
+      }
+
       // 2. Department Managers & Supervisors
       if (isDepartmentManagerRole(currentRole)) {
         return [
@@ -407,7 +429,7 @@ export function Sidebar() {
       const deptKey = item.href;
       const isDeptEnabled = departmentNavigation[deptKey] === true || departmentNavigation[item.label] === true;
       const isUserAllowed = userNavigation[deptKey] !== false && userNavigation[item.label] !== false;
-      return isDeptEnabled && isUserAllowed && canAccessRoute(currentRole, item.href);
+      return isDeptEnabled && isUserAllowed && canAccessRoute(currentRole, item.href, user?.department);
     });
 
     if (enabledDeptAddons.length > 0) {
@@ -418,7 +440,7 @@ export function Sidebar() {
     }
 
     const isItemAllowed = (href: string, label: string) => {
-      if (!canAccessRoute(currentRole, href)) return false;
+      if (!canAccessRoute(currentRole, href, user?.department)) return false;
       if (departmentNavigation[href] === false || departmentNavigation[label] === false) return false;
       if (userNavigation[href] === false || userNavigation[label] === false) return false;
       return true;

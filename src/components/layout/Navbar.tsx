@@ -40,6 +40,7 @@ import { LiveClock } from './LiveClock';
 import { useAuth } from '@/context/AuthContext';
 import { useNav } from '@/context/NavContext';
 import { normalizeRole } from '@/lib/constants/roles';
+import { isAccountsDepartment } from '@/lib/constants/departments';
 import {
   subscribeParts,
   subscribeRepairs,
@@ -224,7 +225,21 @@ export function Navbar() {
         ];
       }
 
-      // 3. Floor & Department Staff
+      // 3. Accounts Team — Approved Quotations only
+      if (
+        !['ADMIN', 'ASSET_MANAGER', 'CEO', 'HEAD_MECHANIC_MANAGER'].includes(currentRole) &&
+        isAccountsDepartment(user?.department, user?.role)
+      ) {
+        return [
+          {
+            label: 'Approved Quotations',
+            href: '/dashboard/quotation-approvals',
+            icon: FileCheck2,
+          },
+        ];
+      }
+
+      // 4. Floor & Department Staff
       if (
         currentRole === 'MECHANIC' ||
         currentRole === 'ELECTRICIAN' ||

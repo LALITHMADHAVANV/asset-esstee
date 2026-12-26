@@ -161,6 +161,19 @@ export interface Machine {
 export type RelocationDcStatus = 'PENDING_CEO_APPROVAL' | 'PROCESSING' | 'APPROVED_BY_CEO' | 'REJECTED';
 export type RelocationDcType = 'RETURNABLE_DELIVERY_CHALLAN' | 'DELIVERY_CHALLAN';
 
+export interface QuotationDigitalSignature {
+  signatureId: string;
+  signedBy: string;
+  signedById: string;
+  signedByRole: string;
+  signedByTitle?: string;
+  signedAt: string;
+  signatureHash: string;
+  signatureType: 'DRAWN' | 'TYPED' | 'VERIFIED_STAMP';
+  signatureText?: string;
+  signatureImageData?: string;
+}
+
 export interface QuotationApprovalRequest {
   id: string;
   quotationName: string;
@@ -177,11 +190,17 @@ export interface QuotationApprovalRequest {
   requestedAt: string;
   approvedBy?: string;
   approvedById?: string;
+  approvedByRole?: string;
   approvedAt?: string;
   rejectedBy?: string;
   rejectedById?: string;
   rejectedAt?: string;
   reviewNote?: string;
+  digitalSignature?: QuotationDigitalSignature;
+  accountsReceivedBy?: string;
+  accountsReceivedById?: string;
+  accountsReceivedAt?: string;
+  accountsNote?: string;
 }
 
 export type PartCategory =

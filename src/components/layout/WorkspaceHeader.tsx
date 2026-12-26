@@ -31,6 +31,7 @@ import {
   getUserAllowedCategories,
   isRepairExplicitlyTargetedToUser,
   isRepairTargetedToOtherDepartment,
+  isAccountsDepartment,
 } from '@/lib/constants/departments';
 import {
   getFactoryUnitsFromSettings,
@@ -144,6 +145,10 @@ export function WorkspaceHeader() {
   const companySlug = textValue(user?.companySlug || 'esstee').toLowerCase();
   const currentRole = useMemo(() => normalizeRole(user?.role || role), [user?.role, role]);
   const canSwitchUnits = useMemo(() => isUserAdmin(currentRole), [currentRole]);
+  const isAccountsOnlyUser =
+    Boolean(user) &&
+    !['ADMIN', 'ASSET_MANAGER', 'CEO', 'HEAD_MECHANIC_MANAGER'].includes(currentRole) &&
+    isAccountsDepartment(user?.department, user?.role);
 
   // Keep non-admin scoped users locked to their assigned unit
   useEffect(() => {
@@ -210,13 +215,13 @@ export function WorkspaceHeader() {
 
   // Accessible routes filtered by role & search query
   const searchResults = useMemo(() => {
-    const accessible = WORKSPACE_ROUTES.filter((r) => canAccessRoute(currentRole, r.href));
+    const accessible = WORKSPACE_ROUTES.filter((r) => canAccessRoute(currentRole, r.href, user?.department));
     const q = searchQuery.trim().toLowerCase();
     if (!q) return accessible.slice(0, 8);
     return accessible
       .filter((r) => `${r.label} ${r.group} ${r.keywords}`.toLowerCase().includes(q))
       .slice(0, 8);
-  }, [currentRole, searchQuery]);
+  }, [currentRole, searchQuery, user]);
 
   // Unit options with live machine counts
   const unitOptions = useMemo(() => {
@@ -259,7 +264,12 @@ export function WorkspaceHeader() {
     }> = [];
 
     appNotifs.forEach((n) => {
-      if (!isAll && n.targetUnit && !matchesUnit(n.targetUnit, activeUnit)) return;
+      if (isAccountsOnlyUser) {
+        const metaType = (n as AppNotification & { meta?: { type?: string } }).meta?.type;
+        if (metaType !== 'QUOTATION_APPROVED') return;
+      } else if (!isAll && n.targetUnit && !matchesUnit(n.targetUnit, activeUnit)) {
+        return;
+      }
       const unread = !n.acknowledged && !readAlertIds.has(`app-${n.id}`);
       const metaUrl = (n as AppNotification & { meta?: { url?: string } }).meta?.url;
       items.push({
@@ -273,6 +283,10 @@ export function WorkspaceHeader() {
         url: metaUrl,
       });
     });
+
+    if (isAccountsOnlyUser) {
+      return items;
+    }
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -391,6 +405,7 @@ export function WorkspaceHeader() {
     canSwitchUnits,
     user,
     currentRole,
+    isAccountsOnlyUser,
     companySlug,
     readAlertIds,
   ]);
@@ -454,7 +469,8 @@ export function WorkspaceHeader() {
             )}
           </button>
 
-          {/* Workspace Search */}
+          {/* Workspace Search (hidden for Accounts-only users) */}
+          {!isAccountsOnlyUser && (
           <div ref={searchContainerRef} className="workspace-header-search relative flex-1 max-w-xs">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -508,64 +524,71 @@ export function WorkspaceHeader() {
               </div>
             )}
           </div>
+          )}
         </div>
 
         {/* 2. CENTER: Global Unit & Date Filters + Inline Live IST Clock */}
         <div className="workspace-header-filters flex items-center gap-2 flex-wrap justify-center order-3 lg:order-2 w-full lg:w-auto">
-          {/* Unit Filter */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-            <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <select
-              value={canSwitchUnits ? selectedUnit : user?.unit || selectedUnit}
-              disabled={!canSwitchUnits}
-              onChange={(e) => setSelectedUnit(e.target.value)}
-              aria-label="Filter plant unit"
-              className="bg-transparent font-bold text-slate-800 outline-none cursor-pointer disabled:cursor-not-allowed text-xs"
-            >
-              <option value="All Units">All Units ({machines.length})</option>
-              {unitOptions.map((u) => (
-                <option key={u.name} value={u.name}>
-                  {u.name} ({u.count})
-                </option>
-              ))}
-            </select>
-          </div>
+          {!isAccountsOnlyUser && (
+            <>
+              {/* Unit Filter */}
+              <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
+                <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                <select
+                  value={canSwitchUnits ? selectedUnit : user?.unit || selectedUnit}
+                  disabled={!canSwitchUnits}
+                  onChange={(e) => setSelectedUnit(e.target.value)}
+                  aria-label="Filter plant unit"
+                  className="bg-transparent font-bold text-slate-800 outline-none cursor-pointer disabled:cursor-not-allowed text-xs"
+                >
+                  <option value="All Units">All Units ({machines.length})</option>
+                  {unitOptions.map((u) => (
+                    <option key={u.name} value={u.name}>
+                      {u.name} ({u.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          {/* Date Filter (IST) + Inline Live IST Clock */}
-          <div className="workspace-header-date flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-            <CalendarDays className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <input
-              type="date"
-              value={ticketDate}
-              onChange={(e) => setTicketDate(e.target.value)}
-              aria-label="Filter tickets by IST date"
-              className="bg-transparent font-mono font-bold text-slate-800 outline-none text-xs"
-            />
-            {ticketDate && (
-              <button
-                type="button"
-                onClick={() => setTicketDate('')}
-                className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                title="Clear date filter"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-            <HeaderClock />
-          </div>
+              {/* Date Filter (IST) + Inline Live IST Clock */}
+              <div className="workspace-header-date flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
+                <CalendarDays className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <input
+                  type="date"
+                  value={ticketDate}
+                  onChange={(e) => setTicketDate(e.target.value)}
+                  aria-label="Filter tickets by IST date"
+                  className="bg-transparent font-mono font-bold text-slate-800 outline-none text-xs"
+                />
+                {ticketDate && (
+                  <button
+                    type="button"
+                    onClick={() => setTicketDate('')}
+                    className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                    title="Clear date filter"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <HeaderClock />
+              </div>
+            </>
+          )}
         </div>
 
         {/* 3. RIGHT: Topbar Actions (NotificationBell, Refresh, QR Scan, User/Sign Out) */}
         <div className="workspace-topbar-actions flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 lg:order-3">
-          <button
-            type="button"
-            onClick={() => setIsScanModalOpen(true)}
-            className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold cursor-pointer"
-            title="Scan Machine QR"
-          >
-            <QrCode className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Scan</span>
-          </button>
+          {!isAccountsOnlyUser && (
+            <button
+              type="button"
+              onClick={() => setIsScanModalOpen(true)}
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-xs font-bold cursor-pointer"
+              title="Scan Machine QR"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Scan</span>
+            </button>
+          )}
 
           {/* NotificationBell */}
           <div ref={bellContainerRef} className="relative">

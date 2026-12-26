@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
 import type { Document } from 'mongodb';
 import { getDatabase, TenantError } from '@/lib/mongodb';
 import { normalizeRole } from '@/lib/constants/roles';
-import type { QuotationApprovalRequest } from '@/types/cmms';
+import { isAccountsDepartment } from '@/lib/constants/departments';
+import type { QuotationApprovalRequest, QuotationDigitalSignature } from '@/types/cmms';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -41,10 +43,18 @@ const QUOTATION_SUBMIT_ROLES = new Set([
 
 const QUOTATION_REVIEW_ROLES = new Set(['CEO', 'ADMIN', 'ASSET_MANAGER']);
 
-function requireRole(role: string, allowed: Set<string>) {
-  if (!allowed.has(normalizeRole(role))) {
-    throw new TenantError('You do not have permission to access quotation requests.', 403, 'FORBIDDEN');
-  }
+function requireRole(role: string, allowed: Set<string>, department?: string | null) {
+  if (allowed.has(normalizeRole(role))) return;
+  if (allowed === QUOTATION_VIEW_ROLES && isAccountsDepartment(department, role)) return;
+  throw new TenantError('You do not have permission to access quotation requests.', 403, 'FORBIDDEN');
+}
+
+function digitalSignatureSecret(): string {
+  return (
+    process.env.JWT_SECRET ||
+    process.env.SESSION_SECRET ||
+    'esstee_maintanence_production_jwt_secret_key_2026_super_secure'
+  );
 }
 
 function fileSignatureMatches(mimeType: string, bytes: Uint8Array) {
@@ -84,17 +94,21 @@ export async function GET(req: Request) {
   try {
     const db = await getDatabase(req);
     const role = db.sessionUser?.role;
+    const department = db.sessionUser?.department;
     if (!role) throw new TenantError('Please sign in to view quotation requests.', 401, 'AUTH_REQUIRED');
-    requireRole(role, QUOTATION_VIEW_ROLES);
+    requireRole(role, QUOTATION_VIEW_ROLES, department);
 
     const collection = db.rawCollection<StoredQuotationRequest>('quotation_requests');
     const attachmentId = new URL(req.url).searchParams.get('attachment');
+    const currentRole = normalizeRole(role);
+    const canReview = ['CEO', 'ADMIN', 'ASSET_MANAGER'].includes(currentRole);
+    const isAccounts = isAccountsDepartment(department, role);
+
     if (attachmentId) {
       const request = await collection.findOne({ id: attachmentId });
-      const currentRole = normalizeRole(role);
-      const canReview = ['CEO', 'ADMIN', 'ASSET_MANAGER'].includes(currentRole);
-      if (!canReview && request?.requestedById !== db.sessionUser?.uid) {
-        throw new TenantError('You can only view quotations you submitted.', 403, 'FORBIDDEN');
+      const accountsCanView = isAccounts && request?.status === 'APPROVED_BY_CEO';
+      if (!canReview && !accountsCanView && request?.requestedById !== db.sessionUser?.uid) {
+        throw new TenantError('You do not have permission to view this quotation file.', 403, 'FORBIDDEN');
       }
       if (!request?.quotationData || !allowedMimeTypes.has(request.quotationMimeType)) {
         return NextResponse.json({ error: 'Quotation file not found.' }, { status: 404 });
@@ -111,9 +125,13 @@ export async function GET(req: Request) {
       });
     }
 
-    const currentRole = normalizeRole(role);
-    const canReview = ['CEO', 'ADMIN', 'ASSET_MANAGER'].includes(currentRole);
-    const requests = await collection.find(canReview ? {} : { requestedById: db.sessionUser?.uid })
+    const filter = canReview
+      ? {}
+      : isAccounts
+        ? { status: 'APPROVED_BY_CEO' as const }
+        : { requestedById: db.sessionUser?.uid };
+
+    const requests = await collection.find(filter)
       .sort({ requestedAt: -1 })
       .toArray();
     return NextResponse.json({ success: true, data: requests.map(cleanRequest) });
@@ -127,6 +145,12 @@ export async function POST(req: Request) {
     const db = await getDatabase(req);
     const sessionUser = db.sessionUser;
     if (!sessionUser) throw new TenantError('Please sign in to submit a quotation request.', 401, 'AUTH_REQUIRED');
+    if (
+      !['ADMIN', 'ASSET_MANAGER', 'HEAD_MECHANIC_MANAGER'].includes(normalizeRole(sessionUser.role)) &&
+      isAccountsDepartment(sessionUser.department, sessionUser.role)
+    ) {
+      throw new TenantError('Accounts department only views approved quotations.', 403, 'FORBIDDEN');
+    }
     requireRole(sessionUser.role, QUOTATION_SUBMIT_ROLES);
 
     let form: FormData;
@@ -208,20 +232,59 @@ export async function PATCH(req: Request) {
   try {
     const db = await getDatabase(req);
     const sessionUser = db.sessionUser;
-    if (!sessionUser) throw new TenantError('Please sign in to review quotation requests.', 401, 'AUTH_REQUIRED');
-    requireRole(sessionUser.role, QUOTATION_REVIEW_ROLES);
+    if (!sessionUser) throw new TenantError('Please sign in to update quotation requests.', 401, 'AUTH_REQUIRED');
 
     let body: unknown;
     try {
       body = await req.json();
     } catch {
-      return NextResponse.json({ error: 'The approval decision must be valid JSON.' }, { status: 400 });
+      return NextResponse.json({ error: 'The request body must be valid JSON.' }, { status: 400 });
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) {
-      return NextResponse.json({ error: 'A valid approval decision is required.' }, { status: 400 });
+      return NextResponse.json({ error: 'A valid request payload is required.' }, { status: 400 });
     }
     const bodyRecord = body as Record<string, unknown>;
     const id = typeof bodyRecord.id === 'string' ? bodyRecord.id.trim() : '';
+    const action = typeof bodyRecord.action === 'string' ? bodyRecord.action.trim().toUpperCase() : '';
+    const collection = db.rawCollection<StoredQuotationRequest>('quotation_requests');
+
+    // Accounts Department receipt acknowledgment for already-approved quotations
+    if (action === 'ACCOUNTS_ACKNOWLEDGE') {
+      const currentRole = normalizeRole(sessionUser.role);
+      const isAccounts = isAccountsDepartment(sessionUser.department, sessionUser.role);
+      if (!isAccounts && !['ADMIN', 'ASSET_MANAGER'].includes(currentRole)) {
+        throw new TenantError('Only Accounts Department or Admins can acknowledge approved quotations.', 403, 'FORBIDDEN');
+      }
+      if (!id) {
+        return NextResponse.json({ error: 'Quotation request ID is required.' }, { status: 400 });
+      }
+      const accountsNote =
+        typeof bodyRecord.accountsNote === 'string' ? bodyRecord.accountsNote.trim().slice(0, 500) : '';
+      const nowIso = new Date().toISOString();
+      const ackResult = await collection.updateOne(
+        { id, status: 'APPROVED_BY_CEO' },
+        {
+          $set: {
+            accountsReceivedBy: sessionUser.name,
+            accountsReceivedById: sessionUser.uid,
+            accountsReceivedAt: nowIso,
+            ...(accountsNote ? { accountsNote } : {}),
+            company: db.companyName,
+            companySlug: db.tenant,
+          },
+        }
+      );
+      if (ackResult.matchedCount === 0) {
+        return NextResponse.json(
+          { error: 'Approved quotation not found or not yet approved by CEO/Admin.' },
+          { status: 404 }
+        );
+      }
+      return NextResponse.json({ success: true, message: 'Quotation marked as received by Accounts Department.' });
+    }
+
+    requireRole(sessionUser.role, QUOTATION_REVIEW_ROLES);
+
     const status = bodyRecord.status;
     const reviewNote = typeof bodyRecord.reviewNote === 'string' ? bodyRecord.reviewNote.trim().slice(0, 500) : '';
     if (!id || (status !== 'APPROVED_BY_CEO' && status !== 'REJECTED')) {
@@ -231,7 +294,63 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: 'Add a reason before rejecting this request.' }, { status: 400 });
     }
 
-    const collection = db.rawCollection<StoredQuotationRequest>('quotation_requests');
+    const existingDoc = await collection.findOne(
+      { id },
+      { projection: { _id: 0, id: 1, status: 1, quotationName: 1, requestedById: 1 } }
+    );
+    if (!existingDoc) {
+      return NextResponse.json({ error: 'Quotation request not found.' }, { status: 404 });
+    }
+    if (existingDoc.status !== 'PENDING_CEO_APPROVAL') {
+      return NextResponse.json({ error: 'This request has already been reviewed.' }, { status: 409 });
+    }
+
+    const nowIso = new Date().toISOString();
+    const signerRole = normalizeRole(sessionUser.role);
+    let digitalSignature: QuotationDigitalSignature | undefined;
+
+    if (status === 'APPROVED_BY_CEO') {
+      const rawSigType = typeof bodyRecord.signatureType === 'string'
+        ? bodyRecord.signatureType.trim().toUpperCase()
+        : '';
+      const rawSigText = typeof bodyRecord.signatureText === 'string'
+        ? bodyRecord.signatureText.trim().slice(0, 120)
+        : '';
+      const rawSigImg = typeof bodyRecord.signatureImageData === 'string'
+        ? bodyRecord.signatureImageData.trim()
+        : '';
+
+      const validImageData =
+        rawSigImg.startsWith('data:image/png;base64,') && rawSigImg.length <= 260000
+          ? rawSigImg
+          : undefined;
+
+      const signatureType: QuotationDigitalSignature['signatureType'] = validImageData
+        ? 'DRAWN'
+        : rawSigType === 'TYPED' && rawSigText
+          ? 'TYPED'
+          : 'VERIFIED_STAMP';
+
+      const signatureId = `DSIG-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+      const payloadToSign = `${id}|${existingDoc.quotationName}|${sessionUser.uid}|${nowIso}|${signatureId}`;
+      const signatureHash = crypto
+        .createHmac('sha256', digitalSignatureSecret())
+        .update(payloadToSign)
+        .digest('hex');
+
+      digitalSignature = {
+        signatureId,
+        signedBy: sessionUser.name,
+        signedById: sessionUser.uid,
+        signedByRole: signerRole,
+        signedAt: nowIso,
+        signatureHash,
+        signatureType,
+        signatureText: rawSigText || sessionUser.name,
+        ...(validImageData ? { signatureImageData: validImageData } : {}),
+      };
+    }
+
     const result = await collection.updateOne(
       { id, status: 'PENDING_CEO_APPROVAL' },
       {
@@ -239,21 +358,57 @@ export async function PATCH(req: Request) {
           status,
           reviewNote,
           ...(status === 'APPROVED_BY_CEO'
-            ? { approvedBy: sessionUser.name, approvedById: sessionUser.uid, approvedAt: new Date().toISOString() }
-            : { rejectedBy: sessionUser.name, rejectedById: sessionUser.uid, rejectedAt: new Date().toISOString() }),
+            ? {
+                approvedBy: sessionUser.name,
+                approvedById: sessionUser.uid,
+                approvedByRole: signerRole,
+                approvedAt: nowIso,
+                digitalSignature,
+              }
+            : {
+                rejectedBy: sessionUser.name,
+                rejectedById: sessionUser.uid,
+                rejectedAt: nowIso,
+              }),
           company: db.companyName,
           companySlug: db.tenant,
         },
       }
     );
     if (result.matchedCount === 0) {
-      const existing = await collection.findOne({ id }, { projection: { _id: 1 } });
-      return NextResponse.json(
-        { error: existing ? 'This request has already been reviewed.' : 'Quotation request not found.' },
-        { status: existing ? 409 : 404 }
-      );
+      return NextResponse.json({ error: 'This request has already been reviewed.' }, { status: 409 });
     }
-    return NextResponse.json({ success: true, message: `Quotation request ${status === 'REJECTED' ? 'rejected' : 'approved'}.` });
+
+    if (status === 'APPROVED_BY_CEO' && digitalSignature) {
+      await db
+        .collection('notifications')
+        .insertOne({
+          id: `NOTIF-QUOT-${id}`,
+          type: 'GENERAL',
+          title: `Quotation Approved & Signed: ${existingDoc.quotationName}`,
+          message: `Approved by ${sessionUser.name} (${signerRole}) • Signature ID: ${digitalSignature.signatureId}. Ready for Accounts processing.`,
+          targetRole: 'MANAGER',
+          targetDepartment: 'Accounts',
+          senderName: sessionUser.name,
+          createdAt: nowIso,
+          acknowledged: false,
+          company: db.companyName,
+          companySlug: db.tenant,
+          meta: {
+            type: 'QUOTATION_APPROVED',
+            quotationId: id,
+            signatureId: digitalSignature.signatureId,
+            url: `/${db.tenant}/dashboard/quotation-approvals`,
+          },
+        })
+        .catch(() => {});
+    }
+
+    return NextResponse.json({
+      success: true,
+      digitalSignature,
+      message: `Quotation request ${status === 'REJECTED' ? 'rejected' : 'approved with digital signature'}.`,
+    });
   } catch (error: unknown) {
     return errorResponse(error, 'Failed to review quotation request');
   }

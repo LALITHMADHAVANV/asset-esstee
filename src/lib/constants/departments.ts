@@ -395,6 +395,15 @@ export function isRepairExplicitlyTargetedToUser(
 /**
  * Returns true if a ticket is explicitly routed to a DIFFERENT department than this user's own department.
  */
+export function isAccountsDepartment(
+  department?: string | null,
+  role?: string | null
+): boolean {
+  const deptStr = String(department || '').trim().toLowerCase();
+  const roleStr = String(role || '').trim().toUpperCase();
+  return deptStr.includes('account') || roleStr.includes('ACCOUNT');
+}
+
 export function isRepairTargetedToOtherDepartment(
   repair: {
     department?: string | null;
