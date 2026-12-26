@@ -359,3 +359,124 @@ export function isUnitAllowedForUser(
   const userUnit = getUserScopedUnit(user, role);
   return matchesUnit(unitToCheck, userUnit);
 }
+
+export interface StoreLocationZoneNode {
+  id: string;
+  name: string;
+  lines: string[];
+}
+
+export interface StoreLocationUnitNode {
+  code: string;
+  campus: string;
+  zones: StoreLocationZoneNode[];
+}
+
+/**
+ * Builds a unified Factory -> Unit -> Zone -> Line/Location catalog combining:
+ * 1) Configured units & zones from Settings (cmms_settings_factory_units)
+ * 2) Custom locations saved per unit (cmms_asset_locations)
+ * 3) Live unit/zone/area/line values from registered machines
+ */
+export function getStoreLocationCatalog(
+  machines: Array<{ unit?: string | null; zone?: string | null; area?: string | null; currentLine?: string | null }> = []
+): StoreLocationUnitNode[] {
+  const unitMap = new Map<string, { code: string; campus: string; zoneMap: Map<string, { id: string; name: string; lines: Set<string> }> }>();
+
+  const ensureUnit = (rawCode: string, campus = '') => {
+    const cleanCode = String(rawCode || '').trim();
+    if (!cleanCode || cleanCode.toLowerCase() === 'all units') return null;
+    const key = normalizeUnit(cleanCode);
+    let entry = unitMap.get(key);
+    if (!entry) {
+      entry = { code: cleanCode, campus: campus.trim(), zoneMap: new Map() };
+      unitMap.set(key, entry);
+    } else if (!entry.campus && campus.trim()) {
+      entry.campus = campus.trim();
+    }
+    return entry;
+  };
+
+  const ensureZone = (
+    unitEntry: { zoneMap: Map<string, { id: string; name: string; lines: Set<string> }> },
+    rawZoneId: string,
+    rawZoneName?: string,
+    initialLines: string[] = []
+  ) => {
+    const cleanId = String(rawZoneId || rawZoneName || '').trim();
+    if (!cleanId) return null;
+    const zKey = cleanId.toLowerCase();
+    let zoneEntry = unitEntry.zoneMap.get(zKey);
+    if (!zoneEntry) {
+      zoneEntry = {
+        id: cleanId,
+        name: String(rawZoneName || cleanId).trim(),
+        lines: new Set<string>(),
+      };
+      unitEntry.zoneMap.set(zKey, zoneEntry);
+    }
+    initialLines.forEach((line) => {
+      const l = String(line || '').trim();
+      if (l) zoneEntry!.lines.add(l);
+    });
+    return zoneEntry;
+  };
+
+  // 1. Seed from Settings Factory Units & Zones
+  const configuredUnits = getFactoryUnitsFromSettings();
+  configuredUnits.forEach((fu) => {
+    const uEntry = ensureUnit(fu.code || fu.id || fu.name, fu.campus || '');
+    if (!uEntry) return;
+    const zones = getZonesForUnit(uEntry.code);
+    zones.forEach((z) => {
+      ensureZone(uEntry, z.id || z.name, z.name || z.id, z.defaultLines || []);
+    });
+  });
+
+  // 2. Merge Custom Locations saved in Asset Registration (cmms_asset_locations)
+  if (typeof window !== 'undefined') {
+    try {
+      const savedLocs = JSON.parse(tenantPreferences.getItem('cmms_asset_locations') || '{}');
+      if (savedLocs && typeof savedLocs === 'object' && !Array.isArray(savedLocs)) {
+        Object.entries(savedLocs).forEach(([unitKey, list]) => {
+          const uEntry = ensureUnit(unitKey);
+          if (!uEntry || !Array.isArray(list)) return;
+          const cleanLocs = list.map((x) => String(x || '').trim()).filter(Boolean);
+          if (cleanLocs.length > 0) {
+            ensureZone(uEntry, 'Custom Locations', 'Saved Plant Locations', cleanLocs);
+          }
+        });
+      }
+    } catch {
+      // Ignore malformed location preferences
+    }
+  }
+
+  // 3. Merge live units, zones, areas, and lines from registered machines
+  machines.forEach((m) => {
+    const uEntry = ensureUnit(String(m.unit || ''));
+    if (!uEntry) return;
+    const zoneLabel = String(m.zone || m.area || '').trim();
+    const lineLabel = String(m.currentLine || m.area || '').trim();
+    if (zoneLabel) {
+      ensureZone(uEntry, zoneLabel, zoneLabel, lineLabel ? [lineLabel] : []);
+    } else if (lineLabel) {
+      const firstZone = Array.from(uEntry.zoneMap.values())[0];
+      if (firstZone) {
+        firstZone.lines.add(lineLabel);
+      } else {
+        ensureZone(uEntry, 'General Floor', 'General Floor', [lineLabel]);
+      }
+    }
+  });
+
+  return Array.from(unitMap.values()).map((u) => ({
+    code: u.code,
+    campus: u.campus,
+    zones: Array.from(u.zoneMap.values()).map((z) => ({
+      id: z.id,
+      name: z.name,
+      lines: Array.from(z.lines),
+    })),
+  }));
+}

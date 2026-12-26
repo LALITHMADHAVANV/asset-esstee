@@ -37,10 +37,11 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { normalizeRole } from '@/lib/constants/roles';
-import { PartRequisition, SparePart, RequisitionStatus } from '@/types/cmms';
+import { PartRequisition, SparePart, RequisitionStatus, Machine } from '@/types/cmms';
 import {
   subscribeRequisitions,
   subscribeParts,
+  subscribeMachines,
   fulfillMechanicIndent,
   createRequisition,
   updateRequisitionStatus,
@@ -48,6 +49,7 @@ import {
   adjustPartStock,
 } from '@/lib/services/cmmsService';
 import { FACTORY_MECHANICS_ROSTER, MechanicDuty, userToMechanicDuty } from '@/lib/constants/mechanics';
+import { getStoreLocationCatalog } from '@/lib/constants/units';
 
 // Default initial urgent mechanic indents if database is empty
 
@@ -76,6 +78,7 @@ function StoreInboxContent() {
 
   const [requisitions, setRequisitions] = useState<PartRequisition[]>([]);
   const [parts, setParts] = useState<SparePart[]>([]);
+  const [machines, setMachines] = useState<Machine[]>([]);
   const [registeredStaff, setRegisteredStaff] = useState<MechanicDuty[]>([]);
 
   // Filters
@@ -101,8 +104,38 @@ function StoreInboxContent() {
   const [walkInMechId, setWalkInMechId] = useState('');
   const [walkInPartId, setWalkInPartId] = useState('');
   const [walkInQty, setWalkInQty] = useState(1);
-  const [walkInLine, setWalkInLine] = useState('Line 01');
+  const [walkInUnit, setWalkInUnit] = useState('');
+  const [walkInZone, setWalkInZone] = useState('');
+  const [walkInLine, setWalkInLine] = useState('');
+  const [walkInCustomLine, setWalkInCustomLine] = useState('');
   const [walkInMachineId, setWalkInMachineId] = useState('');
+
+  const walkInCatalog = useMemo(() => getStoreLocationCatalog(machines), [machines]);
+  const walkInUnitNode = useMemo(() => {
+    if (walkInCatalog.length === 0) return null;
+    if (walkInUnit) {
+      const found = walkInCatalog.find((u) => u.code === walkInUnit);
+      if (found) return found;
+    }
+    return walkInCatalog[0];
+  }, [walkInCatalog, walkInUnit]);
+  const effectiveWalkInUnit = walkInUnitNode?.code || walkInUnit || 'UNIT - 1';
+  const walkInZones = useMemo(() => walkInUnitNode?.zones || [], [walkInUnitNode]);
+  const walkInZoneNode = useMemo(() => {
+    if (walkInZones.length === 0) return null;
+    if (walkInZone) {
+      const found = walkInZones.find((z) => z.name === walkInZone || z.id === walkInZone);
+      if (found) return found;
+    }
+    return walkInZones[0];
+  }, [walkInZones, walkInZone]);
+  const effectiveWalkInZone = walkInZoneNode?.name || walkInZone || '';
+  const walkInLines = useMemo(() => walkInZoneNode?.lines || [], [walkInZoneNode]);
+  const effectiveWalkInLine = useMemo(() => {
+    if (walkInLine === '__CUSTOM__') return '__CUSTOM__';
+    if (walkInLine && walkInLines.includes(walkInLine)) return walkInLine;
+    return walkInLines[0] || '__CUSTOM__';
+  }, [walkInLines, walkInLine]);
   const [walkInReason, setWalkInReason] = useState('Shift breakdown replacement part needed immediately.');
   const [walkInOldPartReturned, setWalkInOldPartReturned] = useState(true);
   const [isSubmittingWalkIn, setIsSubmittingWalkIn] = useState(false);
@@ -154,9 +187,14 @@ function StoreInboxContent() {
       setParts(allParts);
     });
 
+    const unsubMachines = subscribeMachines((allMachines) => {
+      setMachines(allMachines);
+    });
+
     return () => {
       unsubReqs();
       unsubParts();
+      unsubMachines();
     };
   }, []);
 
@@ -329,6 +367,16 @@ function StoreInboxContent() {
       return;
     }
 
+    const resolvedWalkInLine =
+      effectiveWalkInLine === '__CUSTOM__' ? walkInCustomLine.trim() : effectiveWalkInLine;
+    if (!resolvedWalkInLine) {
+      showToast('Please select or enter a target location', 'error');
+      return;
+    }
+    const formattedLocation = effectiveWalkInZone
+      ? `${resolvedWalkInLine} (${effectiveWalkInZone} • ${effectiveWalkInUnit})`
+      : `${resolvedWalkInLine} (${effectiveWalkInUnit})`;
+
     setIsSubmittingWalkIn(true);
     try {
       const storePersonName = user?.name ? `${user.name} (Store In-Charge)` : 'Store In-Charge';
@@ -346,7 +394,7 @@ function StoreInboxContent() {
         requestedBy: walkInMechId || 'Walk-In Mechanic',
         requestedByRole: 'MECHANIC',
         monthYear: new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }),
-        targetLine: walkInLine,
+        targetLine: formattedLocation,
         targetMachineId: walkInMachineId.trim() || undefined,
         machineId: walkInMachineId.trim() || undefined,
         justification: walkInReason.trim() || 'Floor emergency part issue at crib counter.',
@@ -356,7 +404,7 @@ function StoreInboxContent() {
       await fulfillMechanicIndent(
         reqId,
         storePersonName,
-        `Walk-in counter issue: Old part returned = ${walkInOldPartReturned ? 'YES' : 'NO'}. Stock issued immediately.`,
+        `Walk-in counter issue (${effectiveWalkInUnit} / ${effectiveWalkInZone}): Old part returned = ${walkInOldPartReturned ? 'YES' : 'NO'}. Stock issued immediately.`,
         Number(walkInQty) || 1
       );
 
@@ -367,7 +415,7 @@ function StoreInboxContent() {
         date: new Date().toISOString(),
         mechanicName: walkInMechId || 'Walk-In Mechanic',
         mechanicRole: 'MECHANIC',
-        targetLine: walkInLine,
+        targetLine: formattedLocation,
         targetMachineId: walkInMachineId.trim() || undefined,
         partName: selectedPart.name,
         sku: selectedPart.sku,
@@ -1156,23 +1204,82 @@ function StoreInboxContent() {
                 </select>
               </div>
 
-              {/* Target Line & Machine */}
+              {/* Target Factory / Unit, Zone & Location */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Factory / Unit:
+                  </label>
+                  <select
+                    value={effectiveWalkInUnit}
+                    onChange={(e) => {
+                      setWalkInUnit(e.target.value);
+                      setWalkInZone('');
+                      setWalkInLine('');
+                    }}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl outline-none font-semibold text-slate-800"
+                  >
+                    {walkInCatalog.map((u) => (
+                      <option key={u.code} value={u.code}>
+                        {u.code}
+                        {u.campus ? ` (${u.campus})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Zone / Section:
+                  </label>
+                  <select
+                    value={effectiveWalkInZone}
+                    onChange={(e) => {
+                      setWalkInZone(e.target.value);
+                      setWalkInLine('');
+                    }}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl outline-none font-semibold text-slate-800"
+                  >
+                    {walkInZones.length > 0 ? (
+                      walkInZones.map((z) => (
+                        <option key={z.id} value={z.name}>
+                          {z.name}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="General Floor">General Floor</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Production Floor Line:
+                    Line / Specific Location:
                   </label>
                   <select
-                    value={walkInLine}
+                    value={effectiveWalkInLine}
                     onChange={(e) => setWalkInLine(e.target.value)}
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl outline-none font-semibold text-slate-800"
                   >
-                    <option value="Line 01">Line 01</option>
-                    <option value="Line 02">Line 02</option>
-                    <option value="Line 03">Line 03</option>
-                    <option value="Line 04">Line 04</option>
-                    <option value="Buffer Workshop">Buffer Workshop</option>
+                    {walkInLines.map((line) => (
+                      <option key={line} value={line}>
+                        {line}
+                      </option>
+                    ))}
+                    <option value="__CUSTOM__">+ Type Custom Location</option>
                   </select>
+                  {effectiveWalkInLine === '__CUSTOM__' && (
+                    <input
+                      type="text"
+                      required
+                      value={walkInCustomLine}
+                      onChange={(e) => setWalkInCustomLine(e.target.value)}
+                      placeholder="Type location"
+                      className="mt-2 w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl outline-none"
+                    />
+                  )}
                 </div>
 
                 <div>
@@ -1183,7 +1290,7 @@ function StoreInboxContent() {
                     type="text"
                     value={walkInMachineId}
                     onChange={(e) => setWalkInMachineId(e.target.value)}
-                    placeholder="e.g. MC-OVK-204"
+                    placeholder="Select or type Machine ID"
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl outline-none"
                   />
                 </div>

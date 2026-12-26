@@ -38,6 +38,7 @@ import {
 import { Machine, RepairTicket, PPMSchedule, SparePart, PartRequisition, RequisitionItem } from '@/types/cmms';
 import { adjustPartStock, restockPart, createRequisition, sendAppNotification } from '@/lib/services/cmmsService';
 import { FACTORY_MECHANICS_ROSTER, MechanicDuty, userToMechanicDuty } from '@/lib/constants/mechanics';
+import { getStoreLocationCatalog } from '@/lib/constants/units';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 
@@ -46,6 +47,8 @@ interface StoreIssueRecord {
   date: string; // ISO string or formatted
   mechanicId: string;
   mechanicName: string;
+  targetUnit?: string;
+  targetZone?: string;
   targetLine: string;
   targetMachineId?: string;
   partId: string;
@@ -296,13 +299,81 @@ export function StoreDashboard({
   const [issueMechanicId, setIssueMechanicId] = useState('');
   const [issuePartId, setIssuePartId] = useState('');
   const [issueQty, setIssueQty] = useState(1);
-  const [issueLine, setIssueLine] = useState('Line 01');
+  const [locationRevision, setLocationRevision] = useState(0);
+  const [issueUnit, setIssueUnit] = useState(() =>
+    user?.unit && user.unit !== 'All Units' ? user.unit : ''
+  );
+  const [issueZone, setIssueZone] = useState('');
+  const [issueLine, setIssueLine] = useState('');
+  const [issueCustomLocation, setIssueCustomLocation] = useState('');
   const [issueMachineId, setIssueMachineId] = useState('');
   const [issueOldReturned, setIssueOldReturned] = useState(true);
   const [issueRemarks, setIssueRemarks] = useState('');
   const [receivedByPerson, setReceivedByPerson] = useState('');
   const [receiverEmpId, setReceiverEmpId] = useState('');
   const [receiverPhone, setReceiverPhone] = useState('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onLocChange = () => setLocationRevision((v) => v + 1);
+    window.addEventListener('cmms_settings_factory_units_changed', onLocChange);
+    window.addEventListener('storage', onLocChange);
+    return () => {
+      window.removeEventListener('cmms_settings_factory_units_changed', onLocChange);
+      window.removeEventListener('storage', onLocChange);
+    };
+  }, []);
+
+  const locationCatalog = useMemo(() => {
+    void locationRevision;
+    return getStoreLocationCatalog(machines);
+  }, [machines, locationRevision]);
+
+  const selectedUnitNode = useMemo(() => {
+    if (locationCatalog.length === 0) return null;
+    if (issueUnit) {
+      const exact = locationCatalog.find((u) => u.code === issueUnit);
+      if (exact) return exact;
+    }
+    if (user?.unit && user.unit !== 'All Units') {
+      const userMatch = locationCatalog.find((u) => u.code === user.unit);
+      if (userMatch) return userMatch;
+    }
+    return locationCatalog[0];
+  }, [locationCatalog, issueUnit, user?.unit]);
+
+  const effectiveIssueUnit = selectedUnitNode?.code || issueUnit || 'UNIT - 1';
+  const availableZones = useMemo(() => selectedUnitNode?.zones || [], [selectedUnitNode]);
+
+  const selectedZoneNode = useMemo(() => {
+    if (availableZones.length === 0) return null;
+    if (issueZone) {
+      const found = availableZones.find((z) => z.name === issueZone || z.id === issueZone);
+      if (found) return found;
+    }
+    return availableZones[0];
+  }, [availableZones, issueZone]);
+
+  const effectiveIssueZone = selectedZoneNode?.name || issueZone || '';
+  const availableLines = useMemo(() => selectedZoneNode?.lines || [], [selectedZoneNode]);
+
+  const effectiveIssueLine = useMemo(() => {
+    if (issueLine === '__CUSTOM__') return '__CUSTOM__';
+    if (issueLine && availableLines.includes(issueLine)) return issueLine;
+    return availableLines[0] || '__CUSTOM__';
+  }, [availableLines, issueLine]);
+
+  const filteredMachinesForLocation = useMemo(() => {
+    return machines.filter((m) => {
+      if (effectiveIssueUnit && m.unit && m.unit !== effectiveIssueUnit) return false;
+      if (effectiveIssueZone && m.zone) {
+        const zLower = effectiveIssueZone.toLowerCase();
+        const mZoneLower = String(m.zone).toLowerCase();
+        if (!zLower.includes(mZoneLower) && !mZoneLower.includes(zLower)) return false;
+      }
+      return true;
+    });
+  }, [machines, effectiveIssueUnit, effectiveIssueZone]);
 
   // Default to first staff member when roster loads
   useEffect(() => {
@@ -364,13 +435,28 @@ export function StoreDashboard({
 
       const actualReceiver = receivedByPerson.trim() || targetMech.name;
       const actualEmpId = receiverEmpId.trim() || targetMech.id;
+      const resolvedTargetLine =
+        effectiveIssueLine === '__CUSTOM__'
+          ? issueCustomLocation.trim()
+          : effectiveIssueLine;
+
+      if (!resolvedTargetLine) {
+        showToast('Please select or type the target location in the factory.', 'warning');
+        return;
+      }
+
+      const locationSummary = [effectiveIssueUnit, effectiveIssueZone, resolvedTargetLine]
+        .filter(Boolean)
+        .join(' • ');
 
       const newRecord: StoreIssueRecord = {
         id: `SLIP-${Math.floor(1000 + Math.random() * 9000)}`,
         date: new Date().toISOString(),
         mechanicId: targetMech.id,
         mechanicName: targetMech.name,
-        targetLine: issueLine,
+        targetUnit: effectiveIssueUnit,
+        targetZone: effectiveIssueZone || undefined,
+        targetLine: resolvedTargetLine,
         targetMachineId: issueMachineId.trim() || undefined,
         partId: selectedPartForIssue.partId,
         partName: selectedPartForIssue.name,
@@ -393,9 +479,10 @@ export function StoreDashboard({
       sendAppNotification({
         type: 'SPARE_ISSUE_RECEIPT',
         title: `Spare Parts Issued — ${selectedPartForIssue.name}`,
-        message: `${issueQty} ${selectedPartForIssue.unit} handed over to ${actualReceiver} (${actualEmpId}) for ${issueLine}${issueMachineId ? ` • Machine ${issueMachineId}` : ''}. Please confirm receipt.`,
+        message: `${issueQty} ${selectedPartForIssue.unit} handed over to ${actualReceiver} (${actualEmpId}) for ${locationSummary}${issueMachineId ? ` • Machine ${issueMachineId}` : ''}. Please confirm receipt.`,
         targetRole: 'MECHANIC',
         targetUserId: targetMech.name,
+        targetUnit: effectiveIssueUnit,
         senderName: user?.name || 'Store In-Charge',
         meta: {
           slipId: newRecord.id,
@@ -403,6 +490,9 @@ export function StoreDashboard({
           partName: selectedPartForIssue.name,
           quantity: issueQty,
           unit: selectedPartForIssue.unit,
+          targetUnit: effectiveIssueUnit,
+          targetZone: effectiveIssueZone,
+          targetLine: resolvedTargetLine,
           receivedByPerson: actualReceiver,
           receiverEmpId: actualEmpId,
           mechanicName: targetMech.name,
@@ -411,7 +501,7 @@ export function StoreDashboard({
       });
 
       showToast(
-        `Issued ${issueQty} ${selectedPartForIssue.unit} to ${actualReceiver}. Acknowledgment notification dispatched to ${targetMech.name} (Slip #${newRecord.id})`,
+        `Issued ${issueQty} ${selectedPartForIssue.unit} to ${locationSummary} (${actualReceiver}). Slip #${newRecord.id}`,
         'success'
       );
 
@@ -419,6 +509,7 @@ export function StoreDashboard({
       setIssueQty(1);
       setIssueRemarks('');
       setIssueMachineId('');
+      setIssueCustomLocation('');
       onRefresh();
     } catch {
       showToast('Failed to issue part to mechanic', 'error');
@@ -585,7 +676,9 @@ export function StoreDashboard({
         const m3 = textValue(r.id).toLowerCase().includes(q);
         const m4 = textValue((r.targetMachineId || '')).toLowerCase().includes(q);
         const m5 = textValue((r.targetLine || '')).toLowerCase().includes(q);
-        if (!m1 && !m2 && !m3 && !m4 && !m5) return false;
+        const m6 = textValue((r.targetUnit || '')).toLowerCase().includes(q);
+        const m7 = textValue((r.targetZone || '')).toLowerCase().includes(q);
+        if (!m1 && !m2 && !m3 && !m4 && !m5 && !m6 && !m7) return false;
       }
       return true;
     });
@@ -645,7 +738,9 @@ export function StoreDashboard({
       'Date & Time',
       'Mechanic ID',
       'Mechanic Name',
-      'Target Line',
+      'Target Unit',
+      'Target Zone',
+      'Target Line / Location',
       'Target Machine',
       'Part Name',
       'SKU',
@@ -660,7 +755,9 @@ export function StoreDashboard({
       `"${new Date(r.date).toLocaleString('en-IN')}"`,
       `"${r.mechanicId}"`,
       `"${r.mechanicName}"`,
-      `"${r.targetLine}"`,
+      `"${(r.targetUnit || '').replace(/"/g, '""')}"`,
+      `"${(r.targetZone || '').replace(/"/g, '""')}"`,
+      `"${(r.targetLine || '').replace(/"/g, '""')}"`,
       `"${r.targetMachineId || 'Floor'}"`,
       `"${r.partName.replace(/"/g, '""')}"`,
       `"${r.sku}"`,
@@ -942,11 +1039,18 @@ export function StoreDashboard({
                         )}
                       </td>
                       <td className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">
-                        <div className="flex items-center gap-1 text-[11px]">
-                          <span className="font-mono font-bold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
-                            {r.targetMachineId || 'Floor'}
-                          </span>
-                          <span className="text-slate-500">({r.targetLine})</span>
+                        <div className="flex flex-col gap-0.5 text-[11px]">
+                          <div className="flex items-center gap-1">
+                            <span className="font-mono font-bold text-slate-800 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200">
+                              {r.targetMachineId || r.targetLine}
+                            </span>
+                            {r.targetMachineId && <span className="text-slate-600 font-semibold">({r.targetLine})</span>}
+                          </div>
+                          {(r.targetUnit || r.targetZone) && (
+                            <span className="text-[10px] text-indigo-700 font-semibold">
+                              {[r.targetUnit, r.targetZone].filter(Boolean).join(' • ')}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="py-2 px-3 border-r border-slate-200">
@@ -1349,7 +1453,7 @@ export function StoreDashboard({
                 )}
               </div>
 
-              {/* Quantity & Location */}
+              {/* Quantity & Factory Unit / Zone / Location Selection */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
@@ -1368,36 +1472,114 @@ export function StoreDashboard({
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                    Target Line
+                    Factory / Unit *
                   </label>
                   <select
-                    value={issueLine}
-                    onChange={(e) => setIssueLine(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs cursor-pointer"
+                    value={effectiveIssueUnit}
+                    onChange={(e) => {
+                      setIssueUnit(e.target.value);
+                      setIssueZone('');
+                      setIssueLine('');
+                    }}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 cursor-pointer focus:bg-white focus:ring-2 focus:ring-emerald-500"
                   >
-                    <option value="Line 01">Line 01 (Overlock)</option>
-                    <option value="Line 02">Line 02 (Lockstitch)</option>
-                    <option value="Line 03">Line 03</option>
-                    <option value="Line 04">Line 04</option>
-                    <option value="Cutting Section">Cutting Section</option>
-                    <option value="Finishing Bay">Finishing Bay</option>
-                    <option value="General Maintenance">General Floor</option>
+                    {locationCatalog.map((u) => (
+                      <option key={u.code} value={u.code}>
+                        {u.code}
+                        {u.campus ? ` (${u.campus})` : ''}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
 
-              {/* Machine ID (Optional) */}
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Factory Zone &amp; Issuance Location</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 uppercase mb-1">
+                      Zone / Section
+                    </label>
+                    <select
+                      value={effectiveIssueZone}
+                      onChange={(e) => {
+                        setIssueZone(e.target.value);
+                        setIssueLine('');
+                      }}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 cursor-pointer focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {availableZones.length > 0 ? (
+                        availableZones.map((z) => (
+                          <option key={z.id} value={z.name}>
+                            {z.name}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="General Floor">General Floor</option>
+                      )}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 uppercase mb-1">
+                      Line / Location *
+                    </label>
+                    <select
+                      value={effectiveIssueLine}
+                      onChange={(e) => setIssueLine(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 cursor-pointer focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {availableLines.map((line) => (
+                        <option key={line} value={line}>
+                          {line}
+                        </option>
+                      ))}
+                      <option value="__CUSTOM__">+ Type Custom Location</option>
+                    </select>
+                  </div>
+                </div>
+
+                {effectiveIssueLine === '__CUSTOM__' && (
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 uppercase mb-1">
+                      Custom Location Spot *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={issueCustomLocation}
+                      onChange={(e) => setIssueCustomLocation(e.target.value)}
+                      placeholder="Type line, room, bay, or floor spot"
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Machine ID (Optional, filtered to selected Unit/Zone) */}
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 uppercase mb-1">
-                  Machine ID (Optional)
+                  Machine / Asset ID (Optional)
                 </label>
                 <input
                   type="text"
+                  list="store-issue-machine-options"
                   value={issueMachineId}
                   onChange={(e) => setIssueMachineId(e.target.value)}
-                  placeholder="e.g. MC-OVK-101 or Station 04"
+                  placeholder="Select or type Asset ID"
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-emerald-500"
                 />
+                <datalist id="store-issue-machine-options">
+                  {filteredMachinesForLocation.slice(0, 120).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name || m.typeName || m.type} ({m.currentLine || m.area || m.unit})
+                    </option>
+                  ))}
+                </datalist>
               </div>
 
               {/* 1:1 Scrap Return Checkbox */}
